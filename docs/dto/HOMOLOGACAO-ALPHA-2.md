@@ -15,3 +15,6 @@ API 67 usa USER_MODE por padrão. As consultas de Branch/target e histórico per
 
 ### Testes isolados
 As operações internas de montagem da solicitação, persistência, histórico e retomada são testadas sem criar registros gerenciados Flosum. Os endpoints públicos continuam exigindo autorização, Branch acessível e target ativo. A integração com uma Branch e uma org reais é critério de homologação funcional; os mocks não comprovam runtime remoto.
+
+### Alpha.2.2 — diagnóstico de conexão
+A consulta de identidade volta ao contrato original (Id, IsSandbox), separada da consulta de edição (somente não sandbox). O resultado de classificação é convertido explicitamente em String. O runner usa a mesma verificação e bloqueia orgs que não sejam sandbox ou Developer Edition. As mensagens identificam etapa, HTTP, autenticação, timeout ou JSON inválido sem mostrar mensagens brutas. Repetir Testar conexão com a configuração já existente; nenhum segredo ou acesso adicional é requerido pelo código. A causa exata da regressão anterior depende do reteste real.
