@@ -29,7 +29,10 @@ public with sharing class DTO_ExecutionController {
             State__c='Requested', OrgIdSnapshot__c=orgId, CredentialSnapshot__c=targets[0].NamedCredential__c,
             ActiveKey__c=orgId, PollCount__c=0, Message__c='Solicitação registrada.'
         );
-        Database.SaveResult saved = Database.insert(run, false);
+        return persistRequest(run);
+    }
+    @TestVisible private static Id persistRequest(DTO_TestExecution__c run) {
+        Database.SaveResult saved = Database.insert(run, false, AccessLevel.SYSTEM_MODE);
         if (!saved.isSuccess()) {
             if (saved.getErrors()[0].getStatusCode() == StatusCode.DUPLICATE_VALUE) throw error('Já existe execução ativa ou não reconciliada nesta org.');
             throw error('Não foi possível registrar a execução.');
@@ -50,9 +53,10 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static void resumeMonitoring(Id executionId) {
         authorize();
+        Id actor = UserInfo.getUserId();
         List<DTO_TestExecution__c> rows = [
             SELECT Id, OwnerId, Branch__c, State__c, RemoteJobId__c, PollCount__c, Message__c
-            FROM DTO_TestExecution__c WHERE Id = :executionId FOR UPDATE
+            FROM DTO_TestExecution__c WHERE Id = :executionId AND OwnerId = :actor WITH SYSTEM_MODE FOR UPDATE
         ];
         if (rows.isEmpty() || rows[0].OwnerId != UserInfo.getUserId() ||
             rows[0].State__c != 'MonitoringPaused' || String.isBlank(rows[0].RemoteJobId__c)) {
@@ -63,7 +67,7 @@ public with sharing class DTO_ExecutionController {
         run.State__c = 'Running';
         run.PollCount__c = 0;
         run.Message__c = 'Retomada de monitoramento solicitada.';
-        update run;
+        update as system run;
         System.enqueueJob(new DTO_TestRunner(run.Id), 1);
     }
 }

@@ -6,12 +6,13 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
     public DTO_TestRunner(Id executionId) { this.executionId = executionId; }
 
     public void execute(QueueableContext context) {
+        Id actor = UserInfo.getUserId();
         List<DTO_TestExecution__c> rows = [
             SELECT Id, Target__c, ClassName__c, State__c, OrgIdSnapshot__c,
                 CredentialSnapshot__c, ActiveKey__c, RemoteJobId__c, RunResultId__c,
                 MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c,
                 PollCount__c, Message__c, CompletedAt__c
-            FROM DTO_TestExecution__c WHERE Id = :executionId LIMIT 1
+            FROM DTO_TestExecution__c WHERE Id = :executionId AND OwnerId = :actor WITH SYSTEM_MODE LIMIT 1
         ];
         if (rows.isEmpty()) return;
         DTO_TestExecution__c run = rows[0];
@@ -34,14 +35,14 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
             if (run.State__c == 'Requested') finish(run, 'OperationalError', 'Pré-verificação não aprovada. Nenhum POST enviado.');
             else again = monitorError(run);
         }
-        update run;
+        update as system run;
         if (again && !Test.isRunningTest()) {
             try {
                 System.enqueueJob(new DTO_TestRunner(run.Id), 1);
             } catch (Exception e) {
                 run.State__c = 'MonitoringPaused';
                 run.Message__c = 'Monitoramento não enfileirado. Retome a consulta do job existente.';
-                update run;
+                update as system run;
             }
         }
     }
@@ -71,11 +72,12 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         try {
             if (!validCredential(run.CredentialSnapshot__c)) throw new RunnerException('Named Credential inválida.');
             String expected = canonicalOrg(run.OrgIdSnapshot__c);
-            List<Object> orgs = records(get(run, '/query', 'SELECT Id, IsSandbox FROM Organization LIMIT 1'));
+            List<Object> orgs = records(get(run, '/query', 'SELECT Id, IsSandbox, OrganizationType FROM Organization LIMIT 1'));
             if (orgs.size() != 1) throw new RunnerException('Identidade não confirmada.');
             Map<String,Object> org = (Map<String,Object>)orgs[0];
-            if (canonicalOrg((String)org.get('Id')) != expected || org.get('IsSandbox') != true) {
-                throw new RunnerException('Identidade divergente ou destino não sandbox.');
+            if (canonicalOrg((String)org.get('Id')) != expected || !(org.get('IsSandbox') instanceof Boolean) ||
+                (org.get('IsSandbox') != true && org.get('OrganizationType') != 'Developer Edition')) {
+                throw new RunnerException('Identidade divergente ou tipo de destino não autorizado.');
             }
             if (submitting) {
                 if (!validClass(run.ClassName__c)) throw new RunnerException('Classe de teste inválida.');

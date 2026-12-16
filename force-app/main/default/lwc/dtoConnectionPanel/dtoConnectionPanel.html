@@ -1,14 +1,14 @@
 <template>
     <lightning-card title="DevOps Test Orchestrator" icon-name="utility:connected_apps">
         <div class="slds-var-p-around_medium">
-            <p class="slds-text-body_small slds-var-m-bottom_small">Diagnóstico Apex · uma classe · somente sandbox</p>
+            <p class="slds-text-body_small slds-var-m-bottom_small">Diagnóstico Apex · uma classe · sandbox ou Developer Edition</p>
             <lightning-combobox label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></lightning-combobox>
             <div class="slds-var-m-top_small">
                 <lightning-button label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
             </div>
             <div class="slds-var-m-top_medium slds-border_top slds-var-p-top_medium">
                 <lightning-input label="Classe de teste Apex" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={busy}></lightning-input>
-                <p class="slds-text-body_small slds-var-m-vertical_x-small">Executa apenas a classe informada via Tooling API, sem cobertura. Não inicia deploy.</p>
+                <p class="slds-text-body_small slds-var-m-vertical_x-small">Executa apenas a classe informada via Tooling API, sem cobertura. Não inicia deploy. Produção corporativa bloqueada nesta versão.</p>
                 <lightning-button variant="brand" label="Executar teste" onclick={runTest} disabled={startDisabled}></lightning-button>
             </div>
             <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>
