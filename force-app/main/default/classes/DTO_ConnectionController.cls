@@ -46,7 +46,7 @@ public with sharing class DTO_ConnectionController {
         if (String.isBlank(expectedOrg) || !Pattern.compile('00D[A-Za-z0-9]{12}([A-Za-z0-9]{3})?').matcher(expectedOrg).matches()) {
             throw new ConnectionException('Org ID Flosum inválido.');
         }
-        Map<String,Object> identity = query(credential, '/query', 'SELECT Id, IsSandbox FROM Organization LIMIT 1');
+        Map<String,Object> identity = query(credential, '/query', 'SELECT Id, IsSandbox, OrganizationType FROM Organization LIMIT 1');
         List<Object> rows = (List<Object>) identity.get('records');
         if (rows == null || rows.size() != 1) throw new ConnectionException('Identidade remota não confirmada.');
         Map<String,Object> org = (Map<String,Object>) rows[0];
@@ -59,7 +59,7 @@ public with sharing class DTO_ConnectionController {
             throw new ConnectionException('Resposta Tooling API inválida.');
         }
         return 'Conexão validada: identidade confirmada e Tooling API disponível (' +
-            (((Boolean) org.get('IsSandbox')) ? 'sandbox' : 'não sandbox') + ').';
+            (((Boolean) org.get('IsSandbox')) ? 'sandbox' : (org.get('OrganizationType') == 'Developer Edition' ? 'Developer Edition' : 'não sandbox')) + ').';
     }
     private static Map<String,Object> query(String credential, String path, String soql) {
         HttpRequest request = new HttpRequest();

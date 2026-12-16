@@ -3,7 +3,7 @@ private class DTO_TestRunnerTest {
     private static final String ORG = '00D000000000001';
     private static final String JOB = '707000000000001';
     private class RemoteMock implements HttpCalloutMock {
-        String remoteOrg; Boolean sandbox; Integer postCode; String postBody; String summary;
+        String remoteOrg; Boolean sandbox; Integer postCode; String postBody; String summary; String edition = 'Enterprise Edition';
         RemoteMock(String org, Boolean sb, Integer code, String body, String summary) {
             remoteOrg=org; sandbox=sb; postCode=code; postBody=body; this.summary=summary;
         }
@@ -22,7 +22,7 @@ private class DTO_TestRunnerTest {
                 res.setBody(summary);
             } else {
                 res.setBody(JSON.serialize(new Map<String,Object>{'records'=>new List<Object>{
-                    new Map<String,Object>{'Id'=>remoteOrg,'IsSandbox'=>sandbox}}}));
+                    new Map<String,Object>{'Id'=>remoteOrg,'IsSandbox'=>sandbox,'OrganizationType'=>edition}}}));
             }
             return res;
         }
@@ -52,6 +52,14 @@ private class DTO_TestRunnerTest {
         mock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
         run=sample('Requested');
         System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('OperationalError',run.State__c);
+    }
+    @IsTest static void acceptsDeveloperEditionOnlyWhenIdentityMatches() {
+        RemoteMock demo = new RemoteMock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
+        demo.edition = 'Developer Edition';
+        Test.setMock(HttpCalloutMock.class,demo);
+        DTO_TestExecution__c run=sample('Requested');
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals('Queued',run.State__c);
     }
     @IsTest static void doesNotRetryAmbiguousPost() {
         mock(ORG,true,503,'{}','{"records":[]}');
@@ -89,16 +97,16 @@ private class DTO_TestRunnerTest {
     }
     @IsTest static void workerHandlesMissingConfiguration() {
         DTO_TestExecution__c run=sample('Requested');
-        insert run;
+        insert as system run;
         Test.startTest();System.enqueueJob(new DTO_TestRunner(run.Id));Test.stopTest();
-        run=[SELECT State__c,ActiveKey__c FROM DTO_TestExecution__c WHERE Id=:run.Id];
+        run=[SELECT State__c,ActiveKey__c FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
         System.assertEquals('OperationalError',run.State__c);System.assertEquals(null,run.ActiveKey__c);
     }
     @IsTest static void uniqueActiveKey() {
-        DTO_TestExecution__c first=sample('Requested');insert first;
-        Database.SaveResult result=Database.insert(sample('Requested'),false);
+        DTO_TestExecution__c first=sample('Requested');insert as system first;
+        Database.SaveResult result=Database.insert(sample('Requested'),false,AccessLevel.SYSTEM_MODE);
         System.assertEquals(false,result.isSuccess());System.assertEquals(StatusCode.DUPLICATE_VALUE,result.getErrors()[0].getStatusCode());
-        first.ActiveKey__c=null;update first;insert sample('Requested');
+        first.ActiveKey__c=null;update as system first; Database.insert(sample('Requested'), AccessLevel.SYSTEM_MODE);
     }
     @IsTest static void validatesInputs() {
         System.assert(DTO_TestRunner.validClass('SampleTest'));

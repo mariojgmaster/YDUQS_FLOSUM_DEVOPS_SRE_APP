@@ -6,3 +6,6 @@ Fonte: https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-re
 
 ## Incremento alpha.2
 Implementação inicial: RunSpecifiedTests de uma classe, restrita a sandbox; valida identidade e tipo antes de POST e polling. Registro local antes do callout, chave única por Org ID, POST sem retry, polling Queueable encadeado (1 minuto mínimo, 30 tentativas por ciclo); retomada manual apenas de job conhecido e pausado. Estado CompletedUnverified não significa sucesso. O monitor centralizado e coleta paginada integral ficam para alpha.3. Ver HOMOLOGACAO-ALPHA-2.md.
+
+## Alpha.2.1
+Acesso remoto limitado a sandbox ou Developer Edition cadastrada (tipo verificado via OrganizationType e identidade Org ID). Edições não sandbox diferentes de Developer Edition continuam bloqueadas. DML interno do DTO usa SYSTEM_MODE explícito e consultas de acesso permanecem USER_MODE (API 67); registro privado e operações internas limitadas ao solicitante. Sem ampliação do Permission Set de escrita direta.
