@@ -1,6 +1,6 @@
 public with sharing class DTO_ConnectionController {
     private static final String API = '/services/data/v67.0';
-    private class ConnectionFailure extends Exception {}
+    private class ConnectionException extends Exception {}
     private static void requireOperator() {
         if (!FeatureManagement.checkPermission('DTO_Operate')) {
             throw error('Sem permissão para operar o DTO.');
@@ -33,7 +33,7 @@ public with sharing class DTO_ConnectionController {
         try {
             return probe(targets[0].NamedCredential__c,
                 targets[0].Organization__r.Flosum__Organisation_ID__c);
-        } catch (ConnectionFailure e) {
+        } catch (ConnectionException e) {
             throw error(e.getMessage());
         } catch (Exception e) {
             throw error('Conexão indisponível. Verifique Named Credential, principal e permissões.');
@@ -41,22 +41,22 @@ public with sharing class DTO_ConnectionController {
     }
     @TestVisible private static String probe(String credential, String expectedOrg) {
         if (String.isBlank(credential) || !Pattern.compile('DTO_[A-Za-z0-9_]{1,75}').matcher(credential).matches()) {
-            throw new ConnectionFailure('Named Credential DTO inválida.');
+            throw new ConnectionException('Named Credential DTO inválida.');
         }
         if (String.isBlank(expectedOrg) || !Pattern.compile('00D[A-Za-z0-9]{12}([A-Za-z0-9]{3})?').matcher(expectedOrg).matches()) {
-            throw new ConnectionFailure('Org ID Flosum inválido.');
+            throw new ConnectionException('Org ID Flosum inválido.');
         }
         Map<String,Object> identity = query(credential, '/query', 'SELECT Id, IsSandbox FROM Organization LIMIT 1');
         List<Object> rows = (List<Object>) identity.get('records');
-        if (rows == null || rows.size() != 1) throw new ConnectionFailure('Identidade remota não confirmada.');
+        if (rows == null || rows.size() != 1) throw new ConnectionException('Identidade remota não confirmada.');
         Map<String,Object> org = (Map<String,Object>) rows[0];
         if (org.get('Id') == null || Id.valueOf(String.valueOf(org.get('Id'))) != Id.valueOf(expectedOrg)) {
-            throw new ConnectionFailure('Org ID divergente. Conexão bloqueada.');
+            throw new ConnectionException('Org ID divergente. Conexão bloqueada.');
         }
-        if (!(org.get('IsSandbox') instanceof Boolean)) throw new ConnectionFailure('Tipo da organização não confirmado.');
+        if (!(org.get('IsSandbox') instanceof Boolean)) throw new ConnectionException('Tipo da organização não confirmado.');
         Map<String,Object> tooling = query(credential, '/tooling/query', 'SELECT Id FROM ApexClass LIMIT 1');
         if (!(tooling.get('records') instanceof List<Object>)) {
-            throw new ConnectionFailure('Resposta Tooling API inválida.');
+            throw new ConnectionException('Resposta Tooling API inválida.');
         }
         return 'Conexão validada: identidade confirmada e Tooling API disponível (' +
             (((Boolean) org.get('IsSandbox')) ? 'sandbox' : 'não sandbox') + ').';
@@ -68,7 +68,7 @@ public with sharing class DTO_ConnectionController {
         request.setTimeout(15000);
         HttpResponse response = new Http().send(request);
         if (response.getStatusCode() != 200) {
-            throw new ConnectionFailure('Consulta remota falhou (HTTP ' + response.getStatusCode() + ').');
+            throw new ConnectionException('Consulta remota falhou (HTTP ' + response.getStatusCode() + ').');
         }
         return (Map<String,Object>) JSON.deserializeUntyped(response.getBody());
     }
