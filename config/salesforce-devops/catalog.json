@@ -412,13 +412,24 @@
         "LightningComponentBundle",
         "PermissionSet",
         "QuickAction",
-        "CustomField"
+        "CustomField",
+        "Layout"
       ],
       "test_level": "RunSpecifiedTests",
       "tests": [
         "DTO_ConnectionControllerTest"
       ],
       "sensitive_change_reviewed": true
+    },
+    "dto-alpha1-layout": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha1-layout.xml",
+      "allowed_types": [
+        "Layout"
+      ],
+      "test_level": "NoTestRun",
+      "tests": []
     }
   }
 }
