@@ -430,6 +430,48 @@
       ],
       "test_level": "NoTestRun",
       "tests": []
+    },
+    "dto-alpha2": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha2.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomObject",
+        "CustomField",
+        "LightningComponentBundle",
+        "PermissionSet"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest"
+      ],
+      "sensitive_change_reviewed": true
+    },
+    "dto-alpha2-full": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha2-full.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomObject",
+        "CustomField",
+        "LightningComponentBundle",
+        "PermissionSet",
+        "CustomPermission",
+        "CustomTab",
+        "QuickAction",
+        "Layout"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest"
+      ],
+      "sensitive_change_reviewed": true
     }
   }
 }
