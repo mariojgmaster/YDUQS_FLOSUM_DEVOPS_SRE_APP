@@ -1,0 +1,111 @@
+@IsTest
+private class DTO_TestRunnerTest {
+    private static final String ORG = '00D000000000001';
+    private static final String JOB = '707000000000001';
+    private class RemoteMock implements HttpCalloutMock {
+        String remoteOrg; Boolean sandbox; Integer postCode; String postBody; String summary;
+        RemoteMock(String org, Boolean sb, Integer code, String body, String summary) {
+            remoteOrg=org; sandbox=sb; postCode=code; postBody=body; this.summary=summary;
+        }
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res=new HttpResponse();
+            res.setStatusCode(200);
+            System.assert(req.getEndpoint().startsWith('callout:DTO_Test/services/data/v67.0/'));
+            if(req.getMethod()=='POST') {
+                Map<String,Object> body=(Map<String,Object>)JSON.deserializeUntyped(req.getBody());
+                System.assertEquals('RunSpecifiedTests',body.get('testLevel'));
+                System.assertEquals('SampleTest',body.get('classNames'));
+                System.assertEquals('true',body.get('skipCodeCoverage'));
+                res.setStatusCode(postCode); res.setBody(postBody);
+            } else if(req.getEndpoint().contains('/tooling/query')) {
+                System.assert(req.getEndpoint().contains('ApexTestRunResult'));
+                res.setBody(summary);
+            } else {
+                res.setBody(JSON.serialize(new Map<String,Object>{'records'=>new List<Object>{
+                    new Map<String,Object>{'Id'=>remoteOrg,'IsSandbox'=>sandbox}}}));
+            }
+            return res;
+        }
+    }
+    private static DTO_TestExecution__c sample(String state) {
+        return new DTO_TestExecution__c(State__c=state,ClassName__c='SampleTest',
+            CredentialSnapshot__c='DTO_Test',OrgIdSnapshot__c=DTO_TestRunner.canonicalOrg(ORG),
+            ActiveKey__c=DTO_TestRunner.canonicalOrg(ORG),PollCount__c=0,
+            RemoteJobId__c=state=='Requested'?null:JOB);
+    }
+    private static void mock(String org,Boolean sb,Integer code,String body,String summary) {
+        Test.setMock(HttpCalloutMock.class,new RemoteMock(org,sb,code,body,summary));
+    }
+    @IsTest static void acceptedJob() {
+        mock(ORG,true,200,JSON.serialize(JOB),'{"records":[]}');
+        DTO_TestExecution__c run=sample('Requested');
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals('Queued',run.State__c);
+        System.assertEquals(Id.valueOf(JOB),Id.valueOf(run.RemoteJobId__c));
+        System.assertNotEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void rejectsOtherOrgAndProduction() {
+        mock('00D000000000002',true,200,JSON.serialize(JOB),'{"records":[]}');
+        DTO_TestExecution__c run=sample('Requested');
+        System.assertEquals(false,DTO_TestRunner.advance(run));
+        System.assertEquals('OperationalError',run.State__c); System.assertEquals(null,run.ActiveKey__c);
+        mock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
+        run=sample('Requested');
+        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('OperationalError',run.State__c);
+    }
+    @IsTest static void doesNotRetryAmbiguousPost() {
+        mock(ORG,true,503,'{}','{"records":[]}');
+        DTO_TestExecution__c run=sample('Requested');
+        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('UnknownSubmission',run.State__c);
+        System.assertNotEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void explicitRejectionReleasesLock() {
+        mock(ORG,true,403,'{}','{"records":[]}');
+        DTO_TestExecution__c run=sample('Requested');
+        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('OperationalError',run.State__c);
+        System.assertEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void monitorsAndCompletes() {
+        DTO_TestExecution__c run=sample('Queued');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Processing","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
+        System.assert(DTO_TestRunner.advance(run)); System.assertEquals('Running',run.State__c);
+        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":0}]}');
+        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('Passed',run.State__c);
+        System.assertEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void distinguishesFailureAndIncompleteCounts() {
+        DTO_TestExecution__c run=sample('Running');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":1}]}');
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Failed',run.State__c);
+        run=sample('Running');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('CompletedUnverified',run.State__c);
+    }
+    @IsTest static void pausesWithoutReleasingLock() {
+        DTO_TestExecution__c run=sample('Queued');run.PollCount__c=29;
+        mock(ORG,true,200,'{}','{"records":[]}');
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('MonitoringPaused',run.State__c);
+        System.assertNotEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void workerHandlesMissingConfiguration() {
+        DTO_TestExecution__c run=sample('Requested');
+        insert run;
+        Test.startTest();System.enqueueJob(new DTO_TestRunner(run.Id));Test.stopTest();
+        run=[SELECT State__c,ActiveKey__c FROM DTO_TestExecution__c WHERE Id=:run.Id];
+        System.assertEquals('OperationalError',run.State__c);System.assertEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void uniqueActiveKey() {
+        DTO_TestExecution__c first=sample('Requested');insert first;
+        Database.SaveResult result=Database.insert(sample('Requested'),false);
+        System.assertEquals(false,result.isSuccess());System.assertEquals(StatusCode.DUPLICATE_VALUE,result.getErrors()[0].getStatusCode());
+        first.ActiveKey__c=null;update first;insert sample('Requested');
+    }
+    @IsTest static void validatesInputs() {
+        System.assert(DTO_TestRunner.validClass('SampleTest'));
+        System.assert(DTO_TestRunner.validClass('ns.SampleTest'));
+        System.assertEquals(false,DTO_TestRunner.validClass('A,B'));
+        System.assertEquals(false,DTO_TestRunner.validClass(''));
+        System.assertEquals(false,DTO_TestRunner.validCredential('DTO_Test/path'));
+        System.assert(DTO_TestRunner.validCredential('DTO_Test'));
+    }
+}

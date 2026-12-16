@@ -1,0 +1,192 @@
+public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCallouts {
+    private static final String API = '/services/data/v67.0';
+    private static final Integer MAX_POLLS = 30;
+    private Id executionId;
+    private class RunnerException extends Exception {}
+    public DTO_TestRunner(Id executionId) { this.executionId = executionId; }
+
+    public void execute(QueueableContext context) {
+        List<DTO_TestExecution__c> rows = [
+            SELECT Id, Target__c, ClassName__c, State__c, OrgIdSnapshot__c,
+                CredentialSnapshot__c, ActiveKey__c, RemoteJobId__c, RunResultId__c,
+                MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c,
+                PollCount__c, Message__c, CompletedAt__c
+            FROM DTO_TestExecution__c WHERE Id = :executionId LIMIT 1
+        ];
+        if (rows.isEmpty()) return;
+        DTO_TestExecution__c run = rows[0];
+        if (!isActive(run.State__c)) return;
+        Boolean again = false;
+        try {
+            if (!FeatureManagement.checkPermission('DTO_Operate')) throw new RunnerException('Operador sem permissão.');
+            List<DTO_TestTarget__c> targets = [
+                SELECT NamedCredential__c, Organization__r.Flosum__Organisation_ID__c
+                FROM DTO_TestTarget__c WHERE Id = :run.Target__c AND Enabled__c = true
+                WITH USER_MODE LIMIT 1
+            ];
+            if (targets.isEmpty() || targets[0].Organization__r == null ||
+                targets[0].NamedCredential__c != run.CredentialSnapshot__c ||
+                canonicalOrg(targets[0].Organization__r.Flosum__Organisation_ID__c) != run.OrgIdSnapshot__c) {
+                throw new RunnerException('Configuração do target alterada ou desativada.');
+            }
+            again = advance(run);
+        } catch (Exception e) {
+            if (run.State__c == 'Requested') finish(run, 'OperationalError', 'Pré-verificação não aprovada. Nenhum POST enviado.');
+            else again = monitorError(run);
+        }
+        update run;
+        if (again && !Test.isRunningTest()) {
+            try {
+                System.enqueueJob(new DTO_TestRunner(run.Id), 1);
+            } catch (Exception e) {
+                run.State__c = 'MonitoringPaused';
+                run.Message__c = 'Monitoramento não enfileirado. Retome a consulta do job existente.';
+                update run;
+            }
+        }
+    }
+
+    public static Boolean isActive(String state) {
+        return state == 'Requested' || state == 'Queued' || state == 'Running';
+    }
+    public static String canonicalOrg(String raw) {
+        if (String.isBlank(raw) || !Pattern.compile('00D[A-Za-z0-9]{12}([A-Za-z0-9]{3})?').matcher(raw).matches()) {
+            throw new RunnerException('Org ID inválido.');
+        }
+        return String.valueOf(Id.valueOf(raw));
+    }
+    public static Boolean validCredential(String value) {
+        return !String.isBlank(value) && Pattern.compile('DTO_[A-Za-z0-9_]{1,75}').matcher(value).matches();
+    }
+    public static Boolean validClass(String value) {
+        return !String.isBlank(value) && value.length() <= 255 &&
+            Pattern.compile('[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?').matcher(value).matches();
+    }
+    private static Boolean validJob(String value) {
+        return !String.isBlank(value) && Pattern.compile('707[A-Za-z0-9]{12}([A-Za-z0-9]{3})?').matcher(value).matches();
+    }
+    @TestVisible private static Boolean advance(DTO_TestExecution__c run) {
+        Boolean submitting = run.State__c == 'Requested';
+        Boolean postAttempted = false;
+        try {
+            if (!validCredential(run.CredentialSnapshot__c)) throw new RunnerException('Named Credential inválida.');
+            String expected = canonicalOrg(run.OrgIdSnapshot__c);
+            List<Object> orgs = records(get(run, '/query', 'SELECT Id, IsSandbox FROM Organization LIMIT 1'));
+            if (orgs.size() != 1) throw new RunnerException('Identidade não confirmada.');
+            Map<String,Object> org = (Map<String,Object>)orgs[0];
+            if (canonicalOrg((String)org.get('Id')) != expected || org.get('IsSandbox') != true) {
+                throw new RunnerException('Identidade divergente ou destino não sandbox.');
+            }
+            if (submitting) {
+                if (!validClass(run.ClassName__c)) throw new RunnerException('Classe de teste inválida.');
+                HttpRequest req = request(run, '/tooling/runTestsAsynchronous/', 'POST');
+                req.setHeader('Content-Type', 'application/json');
+                req.setBody(JSON.serialize(new Map<String,Object>{
+                    'testLevel'=>'RunSpecifiedTests', 'classNames'=>run.ClassName__c,
+                    'testCategory'=>new List<String>{'Apex'}, 'skipCodeCoverage'=>'true'
+                }));
+                postAttempted = true;
+                HttpResponse response = new Http().send(req);
+                Integer code = response.getStatusCode();
+                if (code == 400 || code == 401 || code == 403 || code == 404) {
+                    finish(run, 'OperationalError', 'POST rejeitado (HTTP '+code+').');
+                    return false;
+                }
+                if (code < 200 || code >= 300) throw new RunnerException('POST sem confirmação.');
+                String job = (String)JSON.deserializeUntyped(response.getBody());
+                if (!validJob(job)) throw new RunnerException('Identificador remoto não confirmado.');
+                run.RemoteJobId__c = String.valueOf(Id.valueOf(job));
+                run.State__c = 'Queued';
+                run.Message__c = 'Job remoto aceito. Aguardando resultado.';
+                run.PollCount__c = 0;
+                return true;
+            }
+            if (!validJob(run.RemoteJobId__c)) throw new RunnerException('Job remoto inválido.');
+            List<Object> summaries = records(get(run, '/tooling/query',
+                'SELECT Id, Status, MethodsEnqueued, MethodsCompleted, MethodsFailed FROM ApexTestRunResult WHERE AsyncApexJobId = \''
+                + run.RemoteJobId__c + '\' LIMIT 2'));
+            if (summaries.isEmpty()) return monitorWait(run, 'Queued', 'Aguardando resumo remoto.');
+            if (summaries.size() != 1) throw new RunnerException('Resumo remoto ambíguo.');
+            Map<String,Object> summary = (Map<String,Object>)summaries[0];
+            run.RunResultId__c = (String)summary.get('Id');
+            run.MethodsEnqueued__c = count(summary.get('MethodsEnqueued'));
+            run.MethodsCompleted__c = count(summary.get('MethodsCompleted'));
+            run.MethodsFailed__c = count(summary.get('MethodsFailed'));
+            String remoteStatus = (String)summary.get('Status');
+            if (remoteStatus == 'Completed') {
+                if (run.MethodsFailed__c != null && run.MethodsFailed__c > 0) {
+                    finish(run, 'Failed', 'Execução remota concluída com falhas.');
+                } else if (run.MethodsEnqueued__c != null && run.MethodsEnqueued__c > 0 &&
+                    run.MethodsCompleted__c == run.MethodsEnqueued__c && run.MethodsFailed__c == 0) {
+                    finish(run, 'Passed', 'Execução remota concluída sem falhas.');
+                } else {
+                    finish(run, 'CompletedUnverified', 'Execução encerrada; contagens não comprovam aprovação.');
+                }
+                return false;
+            }
+            if (remoteStatus == 'Failed' || remoteStatus == 'Aborted') {
+                finish(run, remoteStatus, 'Job remoto encerrado: '+remoteStatus+'.');
+                return false;
+            }
+            if (remoteStatus == 'Processing') return monitorWait(run, 'Running', 'Testes em processamento.');
+            if (remoteStatus == 'Queued' || remoteStatus == 'Preparing' || remoteStatus == 'Holding') {
+                return monitorWait(run, 'Queued', 'Testes na fila remota.');
+            }
+            throw new RunnerException('Estado remoto desconhecido.');
+        } catch (Exception e) {
+            if (submitting) {
+                if (postAttempted) {
+                    run.State__c = 'UnknownSubmission';
+                    run.Message__c = 'POST sem confirmação. Não repetir: reconciliar no target.';
+                } else {
+                    finish(run, 'OperationalError', 'Pré-verificação falhou. Nenhum POST enviado.');
+                }
+                return false;
+            }
+            return monitorError(run);
+        }
+    }
+    private static Decimal count(Object value) {
+        if (value == null) return null;
+        Decimal n = Decimal.valueOf(String.valueOf(value));
+        if (n < 0 || n > 999999999 || n != n.setScale(0)) throw new RunnerException('Contagem inválida.');
+        return n;
+    }
+    private static void finish(DTO_TestExecution__c run, String state, String message) {
+        run.State__c = state;
+        run.Message__c = message;
+        run.ActiveKey__c = null;
+        run.CompletedAt__c = System.now();
+    }
+    private static Boolean monitorError(DTO_TestExecution__c run) {
+        return monitorWait(run, run.State__c, 'Consulta remota indisponível. Nova tentativa de leitura.');
+    }
+    private static Boolean monitorWait(DTO_TestExecution__c run, String state, String message) {
+        run.PollCount__c = (run.PollCount__c == null ? 0 : run.PollCount__c) + 1;
+        if (run.PollCount__c >= MAX_POLLS) {
+            run.State__c = 'MonitoringPaused';
+            run.Message__c = 'Monitoramento pausado. Job remoto pode estar ativo; retome a leitura.';
+            return false;
+        }
+        run.State__c = state;
+        run.Message__c = message;
+        return true;
+    }
+    private static HttpRequest request(DTO_TestExecution__c run, String path, String method) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint('callout:'+run.CredentialSnapshot__c+API+path);
+        req.setMethod(method);
+        req.setTimeout(20000);
+        return req;
+    }
+    private static Map<String,Object> get(DTO_TestExecution__c run, String path, String soql) {
+        HttpResponse response = new Http().send(request(run, path+'?q='+EncodingUtil.urlEncode(soql,'UTF-8'),'GET'));
+        if (response.getStatusCode() != 200) throw new RunnerException('GET indisponível.');
+        return (Map<String,Object>)JSON.deserializeUntyped(response.getBody());
+    }
+    private static List<Object> records(Map<String,Object> response) {
+        List<Object> rows = (List<Object>)response.get('records');
+        if (rows == null) throw new RunnerException('Resposta inválida.');
+        return rows;
+    }
+}

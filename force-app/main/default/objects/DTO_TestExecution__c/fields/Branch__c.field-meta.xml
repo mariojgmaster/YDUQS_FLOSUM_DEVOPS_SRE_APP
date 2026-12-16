@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Branch__c</fullName>
+    <deleteConstraint>Restrict</deleteConstraint><label>Branch</label><referenceTo>Flosum__Branch__c</referenceTo><relationshipLabel>DTO Test Executions</relationshipLabel><relationshipName>DTO_TestExecutions</relationshipName><required>false</required><type>Lookup</type>
+</CustomField>

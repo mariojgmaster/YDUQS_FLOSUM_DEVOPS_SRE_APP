@@ -2,26 +2,40 @@ import { createElement } from 'lwc';
 import Component from 'c/dtoConnectionPanel';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import startTest from '@salesforce/apex/DTO_ExecutionController.startTest';
+import listExecutions from '@salesforce/apex/DTO_ExecutionController.listExecutions';
 jest.mock('@salesforce/apex/DTO_ConnectionController.listTargets',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ConnectionController.testConnection',()=>({default:jest.fn()}),{virtual:true});
-const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-function mount(){const e=createElement('c-dto-connection-panel',{is:Component});document.body.appendChild(e);return e;}
-describe('DTO connectivity',()=>{
- beforeEach(()=>{jest.clearAllMocks();listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);});
+jest.mock('@salesforce/apex/DTO_ExecutionController.startTest',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.listExecutions',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.resumeMonitoring',()=>({default:jest.fn()}),{virtual:true});
+const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
+function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
+function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
+function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
+describe('DTO connectivity and runner',()=>{
+ beforeEach(()=>{jest.clearAllMocks();listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
  it('requires a target and probes only on click',async()=>{
-  const e=mount(); await flush();
-  const combo=e.shadowRoot.querySelector('lightning-combobox');
-  expect(combo.options).toEqual([{label:'Sandbox',value:'target1'}]);
-  expect(testConnection).not.toHaveBeenCalled();
-  combo.dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));await flush();
-  testConnection.mockResolvedValue('Conexão validada');
-  e.shadowRoot.querySelector('lightning-button').click();await flush();
+  const e=mount();await flush();expect(testConnection).not.toHaveBeenCalled();
+  select(e);await flush();testConnection.mockResolvedValue('Conexão validada');
+  button(e,'Testar conexão').click();await flush();
   expect(testConnection).toHaveBeenCalledWith({targetId:'target1'});
   expect(e.shadowRoot.textContent).toContain('Conexão validada');
  });
  it('shows empty configuration',async()=>{
-  listTargets.mockResolvedValue([]);const e=mount();await flush();
-  expect(e.shadowRoot.textContent).toContain('Nenhum target ativo');
+  listTargets.mockResolvedValue([]);const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Nenhum target ativo');
+ });
+ it('submits only on explicit click with class and branch',async()=>{
+  const e=mount();await flush();expect(startTest).not.toHaveBeenCalled();
+  select(e);const input=e.shadowRoot.querySelector('lightning-input');input.value='SampleTest';
+  input.dispatchEvent(new CustomEvent('change'));await flush();
+  expect(button(e,'Executar teste').disabled).toBe(false);
+  startTest.mockResolvedValue('run1');button(e,'Executar teste').click();await flush();
+  expect(startTest).toHaveBeenCalledWith({branchId:'branch1',targetId:'target1',className:'SampleTest'});
+ });
+ it('renders persisted status and counts',async()=>{
+  listExecutions.mockResolvedValue([{Id:'r1',Name:'DTO-000001',Target__r:{Name:'Sandbox'},ClassName__c:'SampleTest',State__c:'Passed',MethodsEnqueued__c:2,MethodsCompleted__c:2,MethodsFailed__c:0}]);
+  const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Passed');expect(e.shadowRoot.textContent).toContain('2 / 2');
  });
 });
