@@ -29,9 +29,9 @@ public with sharing class DTO_ExecutionController {
             State__c='Requested', OrgIdSnapshot__c=orgId, CredentialSnapshot__c=targets[0].NamedCredential__c,
             ActiveKey__c=orgId, PollCount__c=0, Message__c='Solicitação registrada.'
         );
-        try { insert run; }
-        catch (DmlException e) {
-            if (e.getDmlStatusCode(0) == StatusCode.DUPLICATE_VALUE) throw error('Já existe execução ativa ou não reconciliada nesta org.');
+        Database.SaveResult saved = Database.insert(run, false);
+        if (!saved.isSuccess()) {
+            if (saved.getErrors()[0].getStatusCode() == StatusCode.DUPLICATE_VALUE) throw error('Já existe execução ativa ou não reconciliada nesta org.');
             throw error('Não foi possível registrar a execução.');
         }
         System.enqueueJob(new DTO_TestRunner(run.Id));
