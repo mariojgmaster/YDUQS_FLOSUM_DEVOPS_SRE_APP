@@ -1,0 +1,3 @@
+# SPEC-007 — Integração Flosum (0.5)
+Manual inicialmente. O pacote Flosum possui Automation Step tipo Flow e template Flosum__Flosum_Automation_Flow. Validar contrato com fabricante e POC: status In Progress inicia, Automation_Completed__c e Succeed__c encerram. Não ativar nem escrever em logs gerenciados até validar espera, timeout, reentrância, Stop/Continue e campos permitidos. Adaptador isolado, chave idempotente por log, somente passos configurados. Pós-deploy pode observar transição de Deployment concluído e bem-sucedido, com deduplicação. Não usar Options__c JSON interno como único vínculo, nem eventos internos ou tokens Flosum.
+Fonte de referência: https://success.flosum.com/s/article/Pipeline-Operations
