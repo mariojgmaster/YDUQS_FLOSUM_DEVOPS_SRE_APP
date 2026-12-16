@@ -1,5 +1,5 @@
 # MANUAL STEP 001 — Configurar target para execução Apex remota
-Versão 1.0 | Aplicar por ambiente, primeiro em sandbox | Sem pacote de metadados no target
+Versão 1.1 | Aplicar por ambiente, primeiro em sandbox | Sem pacote de metadados no target
 Objetivo: permitir que a org central Flosum consulte a Tooling API e posteriormente execute testes Apex via OAuth 2.0 Client Credentials. Não alterar configurações de deploy nem rodar LocalTests neste passo.
 Pré-requisitos: autorização do administrador, usuário de integração ativo/licenciado, My Domain e Org ID do ambiente conferidos. Não usar credenciais de produção em sandbox.
 
@@ -14,7 +14,7 @@ Pré-requisitos: autorização do administrador, usuário de integração ativo/
 1. Confirmar registro Flosum Organisation correspondente ao target e Org ID. Se ausente, cadastrar pelo mecanismo suportado do Flosum, sem alterar conexão existente.
 2. Setup > Named Credentials > External Credentials > New: Label DTO [Target] Auth; API Name DTO_[TARGET]_Auth; OAuth 2.0; Client Credentials with Client Secret Flow; Identity Provider URL https://<MY_DOMAIN_TARGET>/services/oauth2/token; Scope vazio (api na ECA); manter envio no header inicialmente. Criar Named Principal DTO_Principal, sequência 1, Client ID e Client Secret da ECA.
 3. Named Credentials > New: Label DTO [Target]; API Name DTO_[TARGET]; URL https://<MY_DOMAIN_TARGET> (sem path); External Credential criada; Enabled for Callouts; Generate Authorization Header habilitado. Não criar Remote Site Setting. Se definições já tiverem sido implantadas, apenas verificar URL e preencher o principal; não duplicar.
-4. Criar/editar Permission Set específico de acesso ao principal do target e conceder External Credential Principal Access. Verificar requisitos de User External Credentials para Named Principal conforme licença. Atribuir ao operador autorizado e futuro usuário do scheduler. Atribuir DTO_Test_Admin ao administrador e DTO_Test_Operator aos RMs conforme necessidade, mantendo permissões Flosum.
+4. Criar/editar um Permission Set LOCAL e INDEPENDENTE de acesso ao principal do target (ex.: DTO_Credential_Access_UAT), fora dos manifests de implantação, e conceder External Credential Principal Access. Não adicionar essa configuração em DTO_Test_Admin ou DTO_Test_Operator, pois são versionados e podem ser atualizados via Metadata API. Se o acesso já estiver em um desses Permission Sets, migrar para o independente, atribuir ao mesmo operador autorizado e homologar a conexão antes de retirar a atribuição antiga, preservando o restante das permissões. Verificar requisitos de User External Credentials para Named Principal conforme licença. Atribuir ao operador autorizado e futuro usuário do scheduler. Atribuir DTO_Test_Admin ao administrador e DTO_Test_Operator aos RMs conforme necessidade, mantendo permissões Flosum.
 5. Aba DTO Test Targets > New: Name, Organization (registro Flosum), Named Credential (API Name DTO_[TARGET]), Enabled=true. Salvar. Branch > Edit Page > adicionar DTO Connection Panel, ou configurar a Quick Action DTO Test Connection no layout/dynamic actions. Não sobrescrever páginas existentes.
 6. Abrir a Branch > selecionar target > Testar conexão. Esperado: identidade confirmada e consulta Tooling API HTTP 200. A próxima versão homologará POST de uma classe, não executar regressão completa até aprovação.
 
@@ -32,3 +32,6 @@ Referências oficiais:
 - https://help.salesforce.com/s/articleView?id=xcloud.policies_configure_client_credentials_flow_for_external_client_apps.htm&type=5
 - https://help.salesforce.com/s/articleView?id=sf.nc_create_edit_oath_client_secret_ext_cred.htm&type=5
 - https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-testing-runner-async.html
+
+## E. Regressão obrigatória após atualizações
+Após atualizar a feature, conferir acesso efetivo ao principal, atribuição do PS local e teste de conectividade. Se falhar antes de HTTP, verificar primeiro as permissões da org central e o estado da credencial; não recriar ECA nem ampliar privilégios sem diagnóstico. Não registrar segredos, identificadores reais ou logs brutos em Git público.
