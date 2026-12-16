@@ -1,0 +1,13 @@
+<template>
+    <lightning-card title="DevOps Test Orchestrator" icon-name="utility:connected_apps">
+        <div class="slds-var-p-around_medium">
+            <p class="slds-text-body_small slds-var-m-bottom_small">Fundação de conectividade · somente leitura</p>
+            <lightning-combobox label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></lightning-combobox>
+            <div class="slds-var-m-top_medium">
+                <lightning-button variant="brand" label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
+            </div>
+            <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>
+            <template lwc:if={message}><p class={messageClass} role="status" aria-live="polite">{message}</p></template>
+        </div>
+    </lightning-card>
+</template>

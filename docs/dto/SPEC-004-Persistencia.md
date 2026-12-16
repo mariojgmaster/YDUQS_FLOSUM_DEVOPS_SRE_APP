@@ -1,0 +1,4 @@
+# SPEC-004 — Persistência
+DTO_TestTarget__c: configuração (lookup Organization__c, NamedCredential__c, Enabled__c). Nesta alpha apenas este objeto.
+Futuros DTO_TestExecution__c (Branch, Target, MetadataLog, RequestedBy, fase, Job ID remoto, estado, tempos, totais, identidade do target, fingerprint, baseline) e DTO_TestFailure__c (classe, namespace, método, erro truncado, runtime, chave única).
+Snapshot integral de métodos em Salesforce Files, por páginas/chunks limitados; considerar JSON compacto sem compressão até homologar API de ZIP e heap. Verificar total, deduplicar por ID remoto, proteger arquivos via sharing. Não materializar milhões de registros de sucesso. Retenção configurável com exclusão em lotes, inicialmente sem expurgo automático até aprovar política. Acesso mínimo, mensagens sanitizadas, sem tokens ou dados sensíveis desnecessários.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Organization__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <label>Flosum Organization</label>
+    <referenceTo>Flosum__Organisation__c</referenceTo>
+    <relationshipLabel>DTO Test Targets</relationshipLabel>
+    <relationshipName>DTO_TestTargets</relationshipName>
+    <required>false</required>
+    <type>Lookup</type>
+</CustomField>

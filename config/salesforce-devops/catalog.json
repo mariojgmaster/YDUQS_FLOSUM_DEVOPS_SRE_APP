@@ -399,6 +399,25 @@
         "ApexClass",
         "LightningComponentBundle"
       ]
+    },
+    "dto-alpha1": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha1.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomObject",
+        "CustomPermission",
+        "CustomTab",
+        "LightningComponentBundle",
+        "PermissionSet",
+        "QuickAction"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest"
+      ],
+      "sensitive_change_reviewed": true
     }
   }
 }
