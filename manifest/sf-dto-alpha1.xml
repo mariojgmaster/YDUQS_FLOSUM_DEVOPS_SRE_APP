@@ -7,5 +7,6 @@
     <types><members>dtoConnectionPanel</members><name>LightningComponentBundle</name></types>
     <types><members>DTO_Test_Admin</members><members>DTO_Test_Operator</members><name>PermissionSet</name></types>
     <types><members>Flosum__Branch__c.DTO_Test_Connection</members><name>QuickAction</name></types>
+    <types><members>DTO_TestTarget__c.Enabled__c</members><members>DTO_TestTarget__c.NamedCredential__c</members><members>DTO_TestTarget__c.Organization__c</members><name>CustomField</name></types>
     <version>67.0</version>
 </Package>
