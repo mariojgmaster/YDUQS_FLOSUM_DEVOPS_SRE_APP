@@ -12,3 +12,6 @@ Fonte: https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-re
 
 ## Alpha.2.1 — correção de DML e compatibilidade de demonstração
 API 67 usa USER_MODE por padrão. As consultas de Branch/target e histórico permanecem em USER_MODE; os campos de controle internos e gravações do registro DTO usam SYSTEM_MODE explícito no serviço autorizado, com sharing e OwnerId. Não conceder Create/Edit direto no histórico. Developer Edition pode retornar IsSandbox=false: confirmar OrganizationType no endpoint remoto antes de qualquer POST. Não aceitar org corporativa de produção nesta versão. Nenhum teste remoto real durante CI.
+
+### Testes isolados
+As operações internas de montagem da solicitação, persistência, histórico e retomada são testadas sem criar registros gerenciados Flosum. Os endpoints públicos continuam exigindo autorização, Branch acessível e target ativo. A integração com uma Branch e uma org reais é critério de homologação funcional; os mocks não comprovam runtime remoto.
