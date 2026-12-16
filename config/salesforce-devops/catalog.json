@@ -411,7 +411,8 @@
         "CustomTab",
         "LightningComponentBundle",
         "PermissionSet",
-        "QuickAction"
+        "QuickAction",
+        "CustomField"
       ],
       "test_level": "RunSpecifiedTests",
       "tests": [
