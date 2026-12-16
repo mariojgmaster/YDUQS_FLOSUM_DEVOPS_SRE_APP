@@ -71,13 +71,9 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         Boolean postAttempted = false;
         try {
             if (!validCredential(run.CredentialSnapshot__c)) throw new RunnerException('Named Credential inválida.');
-            String expected = canonicalOrg(run.OrgIdSnapshot__c);
-            List<Object> orgs = records(get(run, '/query', 'SELECT Id, IsSandbox, OrganizationType FROM Organization LIMIT 1'));
-            if (orgs.size() != 1) throw new RunnerException('Identidade não confirmada.');
-            Map<String,Object> org = (Map<String,Object>)orgs[0];
-            if (canonicalOrg((String)org.get('Id')) != expected || !(org.get('IsSandbox') instanceof Boolean) ||
-                (org.get('IsSandbox') != true && org.get('OrganizationType') != 'Developer Edition')) {
-                throw new RunnerException('Identidade divergente ou tipo de destino não autorizado.');
+            String kind = DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c, canonicalOrg(run.OrgIdSnapshot__c));
+            if (kind != 'sandbox' && kind != 'Developer Edition') {
+                throw new RunnerException('Tipo de destino não autorizado.');
             }
             if (submitting) {
                 if (!validClass(run.ClassName__c)) throw new RunnerException('Classe de teste inválida.');
@@ -141,7 +137,8 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
                     run.State__c = 'UnknownSubmission';
                     run.Message__c = 'POST sem confirmação. Não repetir: reconciliar no target.';
                 } else {
-                    finish(run, 'OperationalError', 'Pré-verificação falhou. Nenhum POST enviado.');
+                    String reason = e instanceof DTO_ConnectionController.ConnectionException ? e.getMessage() : 'Pré-verificação falhou.';
+                    finish(run, 'OperationalError', reason + ' Nenhum POST enviado.');
                 }
                 return false;
             }

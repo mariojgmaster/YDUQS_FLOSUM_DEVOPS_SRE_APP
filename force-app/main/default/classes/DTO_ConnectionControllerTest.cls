@@ -5,21 +5,27 @@ private class DTO_ConnectionControllerTest {
         private String remote;
         private Integer status;
         private Boolean sandbox;
+        public String edition = 'Developer Edition';
+        public Boolean invalidJson = false;
+        public Boolean oauthError = false;
         public Integer calls = 0;
         RemoteMock(String remote, Integer status, Boolean sandbox) {
             this.remote = remote; this.status = status; this.sandbox = sandbox;
         }
         public HttpResponse respond(HttpRequest request) {
             calls++;
+            if (oauthError) throw new CalloutException('Unable to fetch OAuth token: PRIVATE_VALUE');
             System.assertEquals('GET', request.getMethod());
             System.assert(request.getEndpoint().startsWith('callout:DTO_Test/'));
             HttpResponse response = new HttpResponse();
             response.setStatusCode(status);
-            if (request.getEndpoint().contains('/tooling/query')) {
+            if (invalidJson) {
+                response.setBody('invalid response');
+            } else if (request.getEndpoint().contains('/tooling/query')) {
                 response.setBody('{"records":[]}');
             } else {
                 response.setBody(JSON.serialize(new Map<String,Object>{
-                    'records' => new List<Object>{new Map<String,Object>{'Id'=>remote,'IsSandbox'=>sandbox}}
+                    'records' => new List<Object>{new Map<String,Object>{'Id'=>remote,'IsSandbox'=>sandbox,'OrganizationType'=>edition}}
                 }));
             }
             return response;
@@ -65,5 +71,44 @@ private class DTO_ConnectionControllerTest {
             try { DTO_ConnectionController.testConnection(null); System.assert(false); }
             catch (AuraHandledException e) { System.assert(e.getMessage().contains('Selecione')); }
         }
+    }
+    @IsTest static void classifiesDeveloperEditionAfterIdentityAndTooling() {
+        RemoteMock mock = new RemoteMock(ORG,200,false);
+        Test.setMock(HttpCalloutMock.class,mock);
+        System.assert(DTO_ConnectionController.probe('DTO_Test',ORG).contains('Developer Edition'));
+        System.assertEquals(3,mock.calls);
+    }
+    @IsTest static void classifiesCorporateProductionWithoutAuthorizingIt() {
+        RemoteMock mock = new RemoteMock(ORG,200,false);
+        mock.edition='Enterprise Edition';
+        Test.setMock(HttpCalloutMock.class,mock);
+        System.assertEquals('não sandbox',DTO_ConnectionController.verifiedOrgKind('DTO_Test',ORG));
+    }
+    @IsTest static void reportsUnknownEditionWithoutGuessing() {
+        RemoteMock mock = new RemoteMock(ORG,200,false);
+        mock.edition=null;
+        Test.setMock(HttpCalloutMock.class,mock);
+        try { DTO_ConnectionController.probe('DTO_Test',ORG); System.assert(false); }
+        catch (DTO_ConnectionController.ConnectionException e) { System.assert(e.getMessage().contains('edição não confirmada')); }
+    }
+    @IsTest static void reportsInvalidJsonByStage() {
+        RemoteMock mock = new RemoteMock(ORG,200,true);
+        mock.invalidJson=true;
+        Test.setMock(HttpCalloutMock.class,mock);
+        try { DTO_ConnectionController.probe('DTO_Test',ORG); System.assert(false); }
+        catch (DTO_ConnectionController.ConnectionException e) { System.assertEquals('Identidade REST: resposta JSON inválida.',e.getMessage()); }
+    }
+    @IsTest static void sanitizesOAuthFailure() {
+        RemoteMock mock = new RemoteMock(ORG,200,true);
+        mock.oauthError=true;
+        Test.setMock(HttpCalloutMock.class,mock);
+        try { DTO_ConnectionController.probe('DTO_Test',ORG); System.assert(false); }
+        catch (DTO_ConnectionController.ConnectionException e) {
+            System.assert(e.getMessage().contains('OAuth'));
+            System.assert(!e.getMessage().contains('PRIVATE_VALUE'));
+        }
+        System.assert(DTO_ConnectionController.transportCategory('Read timed out').contains('limite'));
+        System.assert(DTO_ConnectionController.transportCategory('credential unavailable').contains('credencial'));
+        System.assert(DTO_ConnectionController.transportCategory('other').contains('transporte'));
     }
 }
