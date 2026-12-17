@@ -2,7 +2,7 @@
     <lightning-card title="DevOps Test Orchestrator" icon-name="utility:connected_apps">
         <div class="slds-var-p-around_medium">
             <p class="slds-text-body_small slds-var-m-bottom_small">Execução Apex · sandbox ou Developer Edition</p>
-            <lightning-combobox label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></lightning-combobox>
+            <c-dto-record-lookup label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></c-dto-record-lookup>
             <div class="slds-var-m-top_small">
                 <lightning-button label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
                 <lightning-button label="Ver cobertura atual" onclick={openCoverage} disabled={coverageButtonDisabled} class="slds-var-m-left_x-small"></lightning-button>
@@ -72,8 +72,8 @@
                             <lightning-button-icon icon-name="utility:close" alternative-text="Fechar comparação" onclick={closeComparison}></lightning-button-icon>
                         </div>
                         <p class="slds-text-body_small">Selecione duas execuções concluídas entre as 20 mais recentes desta Branch. Fases declaradas pelo RM; não comprovam vínculo com um deploy real.</p>
-                        <lightning-combobox label="Pre-Deployment" value={preId} options={preOptions} onchange={changePre} disabled={comparisonBusy}></lightning-combobox>
-                        <lightning-combobox label="Post-Deployment" value={postId} options={postOptions} onchange={changePost} disabled={comparisonBusy}></lightning-combobox>
+                        <c-dto-record-lookup label="Pre-Deployment" value={preId} options={preOptions} onchange={changePre} disabled={comparisonBusy}></c-dto-record-lookup>
+                        <c-dto-record-lookup label="Post-Deployment" value={postId} options={postOptions} onchange={changePost} disabled={comparisonBusy}></c-dto-record-lookup>
                         <lightning-button label="Comparar execuções" onclick={runComparison} disabled={compareDisabled} class="slds-var-m-top_small"></lightning-button>
                         <template lwc:if={comparisonBusy}><lightning-spinner alternative-text="Comparando" size="small"></lightning-spinner></template>
                         <template lwc:if={comparisonError}><p class="slds-text-color_error" role="alert">{comparisonError}</p></template>
@@ -98,7 +98,7 @@
                                     <template lwc:if={evidenceSaved}><p>Vínculo registrado: <a href={evidenceLink} target="_blank" rel="noopener">{evidenceSaved.name}</a></p><p>Início: {evidenceSaved.startedAt} · Fim: {evidenceSaved.completedAt}</p><p>Associado em: {evidenceSaved.associatedAt}</p></template>
                                     <template lwc:elseif={evidenceOtherPair}><p>A execução Post já está vinculada a outro par.</p></template>
                                     <template lwc:elseif={evidenceHasCandidates}>
-                                        <lightning-combobox label="Metadata Log" options={evidenceOptions} value={evidenceSelection} onchange={changeEvidence}></lightning-combobox>
+                                        <c-dto-record-lookup label="Metadata Log" options={evidenceOptions} value={evidenceSelection} onchange={changeEvidence}></c-dto-record-lookup>
                                         <lightning-button label="Confirmar vínculo" onclick={saveEvidence} disabled={evidenceSaveDisabled}></lightning-button>
                                     </template>
                                     <template lwc:else><p>Nenhum deployment elegível visível nesta janela.</p></template>

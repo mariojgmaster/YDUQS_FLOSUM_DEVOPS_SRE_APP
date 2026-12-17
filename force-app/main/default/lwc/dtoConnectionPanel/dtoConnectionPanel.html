@@ -14,7 +14,7 @@
             <template lwc:if={expanded}>
                 <section class="section branchform" aria-label="Configurar execução Apex">
                     <template lwc:if={targetError}><div class="notice error" role="alert">{targetError}<lightning-button label="Atualizar targets" variant="base" onclick={loadTargets} disabled={controlDisabled}></lightning-button></div></template>
-                    <lightning-combobox label="Target" placeholder="Selecione…" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></lightning-combobox>
+                    <c-dto-record-lookup label="Target" placeholder="Selecione…" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></c-dto-record-lookup>
                     <template lwc:if={loadingTargets}><p class="muted" role="status">Carregando targets…</p></template>
                     <template lwc:elseif={probeChecking}><div class="status blue" role="status"><span class="spin" aria-hidden="true"></span>Verificando conexão automaticamente…</div></template>
                     <template lwc:elseif={probeReady}><div class="status green" role="status"><span class="status-mark" aria-hidden="true">✓</span>Conectado · Identidade confirmada</div></template>

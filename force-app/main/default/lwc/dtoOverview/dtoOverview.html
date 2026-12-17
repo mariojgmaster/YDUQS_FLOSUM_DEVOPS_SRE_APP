@@ -4,12 +4,12 @@
     <header class="header"><div class="slds-media slds-media_center"><div class="slds-media__figure"><lightning-icon icon-name="standard:dashboard" size="medium" alternative-text="DTO"></lightning-icon></div><div class="slds-media__body"><h1 class="slds-text-heading_medium">{title}</h1><p class="slds-text-body_small">Minhas execuções em Branches acessíveis</p></div></div><lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar" title="Atualizar" onclick={load} disabled={busy}></lightning-button-icon></header>
     <div class="panel filters">
         <lightning-combobox label="Período" value={days} options={periodOptions} onchange={changeDays} disabled={busy}></lightning-combobox>
-        <lightning-combobox label="Target" value={target} options={targets} data-filter="target" onchange={changeFilter} disabled={busy}></lightning-combobox>
-        <lightning-combobox label="Branch" value={branch} options={branches} data-filter="branch" onchange={changeFilter} disabled={busy}></lightning-combobox>
+        <c-dto-record-lookup empty-value="all" label="Target" value={target} options={targets} data-filter="target" onchange={changeFilter} disabled={busy}></c-dto-record-lookup>
+        <c-dto-record-lookup empty-value="all" label="Branch" value={branch} options={branches} data-filter="branch" onchange={changeFilter} disabled={busy}></c-dto-record-lookup>
         <lightning-combobox label="Fase" value={phase} options={phaseOptions} data-filter="phase" onchange={changeFilter} disabled={busy}></lightning-combobox>
         <lightning-combobox label="Estado" value={state} options={states} data-filter="state" onchange={changeFilter} disabled={busy}></lightning-combobox>
         <lightning-combobox label="Escopo" value={level} options={levelOptions} data-filter="level" onchange={changeFilter} disabled={busy}></lightning-combobox>
-        <template lwc:if={overview}></template><template lwc:else><lightning-combobox label="Solicitante" value={requester} options={requesters} data-filter="requester" onchange={changeFilter} disabled={busy}></lightning-combobox></template>
+        <template lwc:if={overview}></template><template lwc:else><c-dto-record-lookup empty-value="all" label="Solicitante" value={requester} options={requesters} data-filter="requester" onchange={changeFilter} disabled={busy}></c-dto-record-lookup></template>
         <lightning-input type="search" label="Buscar" value={search} onchange={changeSearch} placeholder="Execução, Branch, target ou classe" disabled={busy}></lightning-input>
         <lightning-button label="Limpar filtros" onclick={clearFilters} disabled={busy}></lightning-button>
     </div>

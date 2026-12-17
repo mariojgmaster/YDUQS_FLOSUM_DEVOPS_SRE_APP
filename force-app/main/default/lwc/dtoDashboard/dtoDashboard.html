@@ -12,7 +12,7 @@
         <template lwc:if={ready}>
             <p class="slds-text-body_small">Período por solicitação (UTC): {fromTime} — {asOf}. Estados podem mudar durante a leitura; atualize para reconciliar.</p>
             <div class="slds-grid slds-wrap slds-gutters_x-small">
-                <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Target" value={target} options={targets} data-filter="target" onchange={changeFilter}></lightning-combobox></div>
+                <div class="slds-col slds-size_1-of-2"><c-dto-record-lookup empty-value="all" label="Target" value={target} options={targets} data-filter="target" onchange={changeFilter}></c-dto-record-lookup></div>
                 <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Fase" value={phase} options={phaseOptions} data-filter="phase" onchange={changeFilter}></lightning-combobox></div>
                 <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Estado" value={state} options={states} data-filter="state" onchange={changeFilter}></lightning-combobox></div>
                 <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Escopo" value={level} options={levelOptions} data-filter="level" onchange={changeFilter}></lightning-combobox></div>
