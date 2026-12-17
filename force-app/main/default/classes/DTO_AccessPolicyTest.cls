@@ -37,16 +37,6 @@ private with sharing class DTO_AccessPolicyTest {
     private static Id permission(String name) {
         return [SELECT Id FROM PermissionSet WHERE Name=:name WITH SYSTEM_MODE LIMIT 1].Id;
     }
-    private static Flosum__Branch__c makeBranch(User owner,String marker) {
-        Flosum__Branch__c branch = new Flosum__Branch__c();
-        Map<String,Schema.SObjectField> fields=Flosum__Branch__c.SObjectType.getDescribe().fields.getMap();
-        if (fields.containsKey('Name') && !fields.get('Name').getDescribe().isAutoNumber())
-            branch.put('Name',marker);
-        branch.put('Flosum__Branch_Name__c',marker);
-        if (fields.containsKey('OwnerId')) branch.put('OwnerId',owner.Id);
-        insert as system branch;
-        return branch;
-    }
     private static Id createExecution(User owner,Id branchId) {
         DTO_TestExecution__c run;
         System.runAs(owner) {
@@ -63,6 +53,20 @@ private with sharing class DTO_AccessPolicyTest {
         }
         return result;
     }
+    // Test transaction only: no Branch DML. When native OWD requires it,
+    // create a temporary manual share to a synthetic user, rolled back by Apex.
+    private static SObject grantIfNeeded(User actor,Id branchId,User adminActor) {
+        if (nativeBranch(actor,branchId)) return null;
+        Schema.SObjectType shareType=Schema.getGlobalDescribe().get('Flosum__Branch__Share');
+        System.assertNotEquals(null,shareType,'I1C_SHARE_TYPE');
+        SObject share=shareType.newSObject();
+        share.put('ParentId',branchId);
+        share.put('UserOrGroupId',actor.Id);
+        share.put('AccessLevel','Read');
+        share.put('RowCause','Manual');
+        System.runAs(adminActor) { insert as system share; }
+        return share;
+    }
     private static void requireDenied(Id branchId,Id runId,String hash) {
         Boolean denied=false;
         try { DTO_AccessPolicy.readSummary(branchId,runId); }
@@ -77,7 +81,7 @@ private with sharing class DTO_AccessPolicyTest {
         catch(DTO_SnapshotPageStore.SnapshotException e) { denied=true; System.assertEquals('DTO_ACCESS_DENIED',e.getMessage()); }
         System.assert(denied,'I1C_SNAPSHOT_DENIED');
     }
-    @IsTest static void stage01AuthorizedCrossUserAndRevocation() {
+    @IsTest(SeeAllData=true) static void stage01AuthorizedCrossUserAndRevocation() {
         Id profileId=ordinaryProfile();
         String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
         List<User> users=new List<User>();
@@ -98,33 +102,17 @@ private with sharing class DTO_AccessPolicyTest {
             new PermissionSetAssignment(AssigneeId=users[4].Id,PermissionSetId=branchAccess.Id)
         };
         insert as system assignments;
-        Flosum__Branch__c branch,otherBranch;
+        // Existing sandbox Branch IDs are read only; no clone, validation-rule
+        // bypass, or Branch record mutation. All DTO data/users/shares rollback.
+        List<Flosum__Branch__c> branches=[
+            SELECT Id FROM Flosum__Branch__c WITH SYSTEM_MODE ORDER BY Id LIMIT 2
+        ];
+        System.assertEquals(2,branches.size(),'I1C_TWO_BRANCHES_REQUIRED');
+        Flosum__Branch__c branch=branches[0],otherBranch=branches[1];
         User adminActor=new User(Id=UserInfo.getUserId());
-        System.runAs(adminActor) {
-            branch=makeBranch(users[0],'DTO-I1C-A-'+unique.substring(0,8));
-            otherBranch=makeBranch(users[0],'DTO-I1C-B-'+unique.substring(0,8));
-        }
-        SObject share;
-        if (!nativeBranch(users[1],branch.Id)) {
-            Schema.SObjectType shareType=Schema.getGlobalDescribe().get('Flosum__Branch__Share');
-            System.assertNotEquals(null,shareType,'I1C_SHARE_TYPE');
-            share=shareType.newSObject();
-            share.put('ParentId',branch.Id);
-            share.put('UserOrGroupId',users[1].Id);
-            share.put('AccessLevel','Read');
-            share.put('RowCause','Manual');
-            System.runAs(adminActor) { insert as system share; }
-        }
-        if (!nativeBranch(users[4],branch.Id)) {
-            Schema.SObjectType shareType=Schema.getGlobalDescribe().get('Flosum__Branch__Share');
-            System.assertNotEquals(null,shareType,'I1C_SHARE_TYPE_E');
-            SObject shareE=shareType.newSObject();
-            shareE.put('ParentId',branch.Id);
-            shareE.put('UserOrGroupId',users[4].Id);
-            shareE.put('AccessLevel','Read');
-            shareE.put('RowCause','Manual');
-            System.runAs(adminActor) { insert as system shareE; }
-        }
+        grantIfNeeded(users[0],branch.Id,adminActor);
+        SObject share=grantIfNeeded(users[1],branch.Id,adminActor);
+        grantIfNeeded(users[4],branch.Id,adminActor);
         System.assert(nativeBranch(users[4],branch.Id),'I1C_E_BRANCH_WITHOUT_DTO');
         System.assert(nativeBranch(users[0],branch.Id),'I1C_A_BRANCH_NATIVE');
         System.assert(nativeBranch(users[1],branch.Id),'I1C_B_BRANCH_NATIVE');
