@@ -533,6 +533,22 @@
         "DTO_ExecutionControllerTest",
         "DTO_ResultArchiveTest"
       ]
+    },
+    "dto-alpha32c": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha32c.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_ResultArchiveTest"
+      ]
     }
   }
 }

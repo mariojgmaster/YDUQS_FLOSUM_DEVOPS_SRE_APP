@@ -11,3 +11,6 @@ Campos TestLevel__c, ExecutionPhase__c e CollectCoverage__c registram escopo, fa
 
 ## Alpha.3.2b
 Implementar arquivo sob demanda em Files privados por página, vinculado logicamente ao registro pelo manifesto interno SnapshotManifest__c. ID da versão, SHA-256, cursor e contagens verificados. Não criar um registro customizado por método. Apenas owner e Branch autorizados no DTO; Files respeita acesso nativo. Complete exige todas as páginas e contagem conciliada. Limites: 200 páginas/10.000 métodos, 2 MB por página; pausas retomáveis sem POST. Sem expurgo automático. Cobertura, associação física a Related Files e coleta automática são etapas posteriores.
+
+## Alpha.3.2c
+Cobertura agregada atual consultada separadamente do snapshot do job, sem persistir nem atribuir dados de ApexCodeCoverageAggregate à execução histórica. Páginas de 50 registros, timestamp da consulta, percentual por componente, N/A para denominador zero e ausência de registro não equivale a zero. Captura de cobertura para comparação pre/post fica para incremento futuro.

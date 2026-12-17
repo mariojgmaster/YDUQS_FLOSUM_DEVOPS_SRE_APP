@@ -1,6 +1,7 @@
 import { LightningElement, api } from 'lwc';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import coveragePage from '@salesforce/apex/DTO_ExecutionController.coveragePage';
 import archiveStatus from '@salesforce/apex/DTO_ExecutionController.archiveStatus';
 import archiveExecution from '@salesforce/apex/DTO_ExecutionController.archiveExecution';
 import executionDetails from '@salesforce/apex/DTO_ExecutionController.executionDetails';
@@ -12,11 +13,12 @@ import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMon
 export default class DtoConnectionPanel extends LightningElement {
     _recordId;
     @api get recordId(){return this._recordId;}
-    set recordId(value){if(this._recordId!==value)this.closeDetails();this._recordId=value;if(this.isConnected && value)this.refresh();}
+    set recordId(value){if(this._recordId!==value){this.closeDetails();this.closeCoverage();}this._recordId=value;if(this.isConnected && value)this.refresh();}
     options=[];selected='';busy=false;message='';failed=false;className='';
     regression=false;mode='RunSpecifiedTests';phase='Standalone';coverage=false;confirmed=false;
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     phases=[{label:'Standalone — diagnóstico',value:'Standalone'},{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'}];
+    coverageOpen=false;coverageBusy=false;coverageError='';coverageRows=[];coverageNext=null;coverageCursor=null;coverageBack=[];coverageGeneration=0;coverageAt='';
     archiveInfo;archiveBusy=false;archiveError='';archivePoll=false;
     detailRunId;detailRows=[];detailSummary;detailError='';detailBusy=false;detailCursor=null;detailNext=null;detailBack=[];detailGeneration=0;
     runs=[];historyError='';timer;loadingHistory=false;
@@ -37,7 +39,7 @@ export default class DtoConnectionPanel extends LightningElement {
         catch(e){this.failed=true;this.message='Não foi possível carregar targets. Verifique permissões.';}
         finally{this.busy=false;}
     }
-    changeTarget(event){this.selected=event.detail.value;this.confirmed=false;this.message='';this.failed=false;}
+    changeTarget(event){this.closeCoverage();this.selected=event.detail.value;this.confirmed=false;this.message='';this.failed=false;}
     changeMode(event){this.mode=event.detail.value;this.confirmed=false;}
     changePhase(event){this.phase=event.detail.value;this.confirmed=false;}
     changeCoverage(event){this.coverage=event.target.checked;this.confirmed=false;}
@@ -75,6 +77,29 @@ export default class DtoConnectionPanel extends LightningElement {
                 failures:r.MethodsFailed__c??'—'}));}
         catch(e){this.historyError='Não foi possível consultar o histórico.';}
         finally{this.loadingHistory=false;}
+    }
+    get coverageButtonDisabled(){return this.disabled||!this.recordId||this.coverageBusy;}
+    get hasCoverageRows(){return this.coverageRows.length>0;}
+    get coveragePreviousDisabled(){return this.coverageBusy||!this.coverageBack.length;}
+    get coverageNextDisabled(){return this.coverageBusy||!this.coverageNext;}
+    get coveragePageNumber(){return this.coverageBack.length+1;}
+    get coverageTargetName(){return this.options.find(o=>o.value===this.selected)?.label||'Target';}
+    openCoverage(){if(this.coverageButtonDisabled)return;this.closeCoverage();this.coverageOpen=true;this.loadCoverage(null,[]);}
+    closeCoverage(){this.coverageGeneration++;this.coverageOpen=false;this.coverageBusy=false;this.coverageError='';this.coverageRows=[];this.coverageNext=null;this.coverageCursor=null;this.coverageBack=[];this.coverageAt='';}
+    nextCoverage(){if(!this.coverageNextDisabled)this.loadCoverage(this.coverageNext,[...this.coverageBack,this.coverageCursor]);}
+    previousCoverage(){if(!this.coveragePreviousDisabled)this.loadCoverage(this.coverageBack[this.coverageBack.length-1],this.coverageBack.slice(0,-1));}
+    async loadCoverage(cursor,back){
+        const generation=++this.coverageGeneration;
+        this.coverageBusy=true;this.coverageError='';
+        try{
+            const result=await coveragePage({branchId:this.recordId,targetId:this.selected,afterId:cursor});
+            if(generation!==this.coverageGeneration)return;
+            this.coverageRows=(result.items||[]).map(r=>({...r,name:r.name||r.componentId,
+                percentLabel:r.percent==null?'N/A':Number(r.percent).toFixed(2)+'%',
+                hasPercent:r.percent!=null,barPercent:r.percent==null?0:Number(r.percent)}));
+            this.coverageNext=result.nextCursor;this.coverageCursor=cursor;this.coverageBack=back;this.coverageAt=result.capturedAt;
+        }catch(e){if(generation===this.coverageGeneration)this.coverageError=e?.body?.message||'Não foi possível consultar a cobertura.';}
+        finally{if(generation===this.coverageGeneration)this.coverageBusy=false;}
     }
     get archiveCollecting(){return this.archiveInfo?.state==='Collecting';}
     get canArchive(){return !!this.archiveInfo&&['NotArchived','Paused','Collecting'].includes(this.archiveInfo.state);}

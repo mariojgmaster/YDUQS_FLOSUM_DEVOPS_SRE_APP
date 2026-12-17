@@ -5,6 +5,7 @@
             <lightning-combobox label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></lightning-combobox>
             <div class="slds-var-m-top_small">
                 <lightning-button label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
+                <lightning-button label="Ver cobertura atual" onclick={openCoverage} disabled={coverageButtonDisabled} class="slds-var-m-left_x-small"></lightning-button>
             </div>
             <div class="slds-var-m-top_medium slds-border_top slds-var-p-top_medium">
                 <template lwc:if={regression}>
@@ -15,11 +16,44 @@
                 <template lwc:else><p class="slds-text-body_small">Para regressão completa, solicite o Permission Set DTO Test Admin. O diagnóstico individual continua disponível.</p></template>
                 <template lwc:if={singleMode}><lightning-input label="Classe de teste Apex" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={busy}></lightning-input></template>
                 <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><p>Executa todos os testes Apex locais, exceto managed packages instalados. Pode consumir capacidade e tempo do target.</p><lightning-input type="checkbox" label="Confirmo a execução completa no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={busy}></lightning-input></div></template>
-                <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Produção corporativa bloqueada. A cobertura, se solicitada, é coletada no target; ainda não exibimos seu relatório.</p>
+                <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Produção corporativa bloqueada. A coleta de cobertura é opcional. A cobertura atual do target pode ser consultada separadamente.</p>
                 <lightning-button variant="brand" label="Executar teste" onclick={runTest} disabled={startDisabled}></lightning-button>
             </div>
             <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>
             <template lwc:if={message}><p class={messageClass} role="status" aria-live="polite">{message}</p></template>
+            <template lwc:if={coverageOpen}>
+                <section class="slds-box slds-var-m-top_medium" aria-label="Cobertura atual do target">
+                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
+                        <h3 class="slds-text-heading_small">Cobertura atual · {coverageTargetName}</h3>
+                        <lightning-button-icon icon-name="utility:close" alternative-text="Fechar cobertura" onclick={closeCoverage}></lightning-button-icon>
+                    </div>
+                    <p class="slds-text-body_small slds-var-m-bottom_small">Cobertura agregada disponível na org. Não é exclusiva de um Job Apex, nem um snapshot histórico. Componentes sem registro de cobertura podem não aparecer.</p>
+                    <template lwc:if={coverageAt}><p class="slds-text-body_small">Consultado em <lightning-formatted-date-time value={coverageAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time> · Página {coveragePageNumber}</p></template>
+                    <template lwc:if={coverageBusy}><lightning-spinner alternative-text="Consultando cobertura" size="small"></lightning-spinner></template>
+                    <template lwc:if={coverageError}><p class="slds-text-color_error" role="alert">{coverageError}</p></template>
+                    <template lwc:if={hasCoverageRows}>
+                        <div class="slds-scrollable_x">
+                            <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                                <thead><tr><th scope="col">Componente</th><th scope="col">Cobertas</th><th scope="col">Não cobertas</th><th scope="col">Total</th><th scope="col">Cobertura</th></tr></thead>
+                                <tbody>
+                                    <template for:each={coverageRows} for:item="item">
+                                        <tr key={item.id}>
+                                            <th scope="row"><div class="slds-truncate" title={item.name}>{item.name}</div><p class="slds-text-body_small">{item.kind}</p></th>
+                                            <td>{item.covered}</td><td>{item.uncovered}</td><td>{item.total}</td>
+                                            <td>{item.percentLabel}<template lwc:if={item.hasPercent}><lightning-progress-bar value={item.barPercent} size="small"></lightning-progress-bar></template></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                    <template lwc:else><p class="slds-text-body_small">Nenhum registro de cobertura nesta página.</p></template>
+                    <div class="slds-var-m-top_small">
+                        <lightning-button label="Página anterior" onclick={previousCoverage} disabled={coveragePreviousDisabled}></lightning-button>
+                        <lightning-button label="Próxima página" onclick={nextCoverage} disabled={coverageNextDisabled} class="slds-var-m-left_x-small"></lightning-button>
+                    </div>
+                </section>
+            </template>
             <section class="slds-var-m-top_medium slds-border_top slds-var-p-top_medium">
                 <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
                     <h3 class="slds-text-heading_small">Execuções nesta Branch</h3>
