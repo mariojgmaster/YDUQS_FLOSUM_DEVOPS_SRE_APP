@@ -6,3 +6,5 @@ Vínculo manual explícito e persistente por Post em DeploymentEvidence__c inter
 2. Consultar deployments; em par de diagnóstico sem deploy, confirmar ausência de candidato. Para vínculo positivo, usar par com deploy real autorizado da mesma Branch/target entre os testes. Não criar deploy fictício nem alterar logs. Conferir log original, salvar vínculo, reabrir e consultar novamente. Tentar outra associação deve ser bloqueada. Validates/falhas/filhos/fora da janela não elegíveis. Verificar avisos quando houver logs intervenientes.
 3. Confirmar regressões de conexão, execução, arquivo, retenção e comparação nominal. Nenhuma nova atribuição DTO.
 4. Escala real, fingerprint histórico e integração automática Flosum permanecem fora desta entrega; tratar em specs posteriores.
+
+Aceite final: 24/24 critérios aprovados pelo operador. Action 49966654474 confirmou dry-run e deploy com 66/66 Apex, 179/179 executor, 14/14 Jest e nenhuma advertência de cobertura. Evidência funcional de vínculo persistido com Metadata Log real, sem registrar identificador de cliente no Git.

@@ -636,6 +636,25 @@
         "DTO_CoverageArchiveTest",
         "DTO_DeploymentEvidenceTest"
       ]
+    },
+    "dto-030": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-030.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_ResultArchiveTest",
+        "DTO_CoverageArchiveTest",
+        "DTO_DeploymentEvidenceTest",
+        "DTO_DashboardServiceTest"
+      ]
     }
   }
 }

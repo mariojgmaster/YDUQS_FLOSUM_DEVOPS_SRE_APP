@@ -404,4 +404,10 @@ private class DTO_ExecutionControllerTest {
             try{DTO_ExecutionController.associateDeployment(null,null,null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    @IsTest static void dashboardRequiresAccessibleBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.dashboardPage(null,true,30,null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }
