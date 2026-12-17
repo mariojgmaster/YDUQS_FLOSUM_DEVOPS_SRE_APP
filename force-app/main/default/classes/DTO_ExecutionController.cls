@@ -144,6 +144,9 @@ public with sharing class DTO_ExecutionController {
     public static DTO_TestExecution__c getDetailRun(Id branchId,Id executionId) {
         authorize();
         verifyBranch(branchId);
+        return readDetailRun(branchId,executionId);
+    }
+    @TestVisible private static DTO_TestExecution__c readDetailRun(Id branchId,Id executionId){
         Id actor=UserInfo.getUserId();
         List<DTO_TestExecution__c> accessible = [
             SELECT Id FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
@@ -328,7 +331,9 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> compareMethodIndex(Id branchId,Id preId,Id postId,String side,Integer offset){
-        List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        return indexForPair(loadComparisonPair(branchId,preId,postId),side,offset);
+    }
+    @TestVisible private static Map<String,Object> indexForPair(List<DTO_TestExecution__c> pair,String side,Integer offset){
         if(side!='Pre'&&side!='Post')throw error('Lado inválido.');
         try{
             if(!DTO_ResultArchive.isComplete(pair[0])||!DTO_ResultArchive.isComplete(pair[1]))
@@ -340,6 +345,9 @@ public with sharing class DTO_ExecutionController {
     private static List<DTO_TestExecution__c> loadComparisonPair(Id branchId,Id preId,Id postId){
         authorize();
         verifyBranch(branchId);
+        return readComparisonPair(branchId,preId,postId);
+    }
+    @TestVisible private static List<DTO_TestExecution__c> readComparisonPair(Id branchId,Id preId,Id postId){
         if(!canReadRegression())throw error('Atribua DTO Test Admin para comparar execuções.');
         if(preId==null||postId==null||preId==postId)throw error('Selecione duas execuções distintas.');
         // Verify user-mode access to all displayed summary fields, before reading internal identity snapshots.
@@ -351,7 +359,7 @@ public with sharing class DTO_ExecutionController {
             FROM DTO_TestExecution__c WHERE Id IN :selectedIds AND Branch__c=:branchId AND OwnerId=:actor WITH USER_MODE
         ];
         if(visible.size()!=2)throw error('Execuções indisponíveis.');
-        DTO_TestExecution__c pre=getDetailRun(branchId,preId),post=getDetailRun(branchId,postId);
+        DTO_TestExecution__c pre=readDetailRun(branchId,preId),post=readDetailRun(branchId,postId);
         validatePair(pre,post);
         return new List<DTO_TestExecution__c>{pre,post};
     }
