@@ -655,6 +655,18 @@
         "DTO_DeploymentEvidenceTest",
         "DTO_DashboardServiceTest"
       ]
+    },
+    "dto-040-i1-spike": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i1-spike.xml",
+      "allowed_types": [
+        "ApexClass"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_AccessSpikeTest"
+      ]
     }
   }
 }
