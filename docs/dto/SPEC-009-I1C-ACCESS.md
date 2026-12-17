@@ -9,3 +9,5 @@ Teste A/B/C/D/E: atores e execuções sintéticos vinculados a IDs de duas Branc
 Gate restante: cobertura de revogação por sharing especificamente se OWD público; integração aos endpoints de listagem/overview/comparação/exportação, volume 3.400 métodos, reconciliação de manifesto/legado. Revisão administrativa DTO_Administer e PS aditivo em fase própria após comparar metadata org-side.
 
 Primeiro PLAN [50109283914](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50109283914): compilação sem erros, 7 testes aprovados, 1 erro no INSERT da Branch sintética (VALIDATION_RULE) e alerta de cobertura decorrente da interrupção. Substituição do fixture por IDs de Branches existentes, lidos apenas na transação de testes; sem bypass de regra ou escrita no registro.
+
+Segundo PLAN [50109989101](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50109989101): acesso nativo A/B/E confirmado, mas C já tinha acesso pelo perfil/atribuições. Selecionar perfil via ObjectPermissions efetivo e excluir perfis com leitura nativa de Branch, leitura do armazenamento ou acesso global a execuções; não remover permissões reais.
