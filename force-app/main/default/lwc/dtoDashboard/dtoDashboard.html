@@ -33,6 +33,6 @@
             <p>{pageLabel}</p><lightning-button label="Página anterior do dashboard" onclick={previous} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima página do dashboard" onclick={next} disabled={nextDisabled}></lightning-button>
             <div class="slds-var-m-top_small"><lightning-button label="Exportar histórico CSV" onclick={exportHistory} disabled={exportDisabled}></lightning-button><lightning-button label="Exportar indicadores JSON" onclick={exportIndicators} disabled={exportDisabled}></lightning-button></div>
         </template>
-        <a data-download hidden aria-hidden="true" tabindex="-1"></a>
+        <a data-download="true" hidden aria-hidden="true" tabindex="-1"></a>
     </section>
 </template>

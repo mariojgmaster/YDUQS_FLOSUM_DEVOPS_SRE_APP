@@ -35,4 +35,30 @@
         System.assertEquals(null,row.get('elapsedSeconds'));
         System.assertEquals(false,row.get('confirmed'));
     }
+    @IsTest static void pagesDoNotExposeExecutionsWithoutVisibleBranch(){
+        List<DTO_TestExecution__c> runs=new List<DTO_TestExecution__c>();
+        for(Integer i=0;i<51;i++)runs.add(new DTO_TestExecution__c(State__c='Passed'));
+        insert as system runs;
+        Map<String,Object> first=DTO_DashboardService.readPage(null,false,30,null,null);
+        System.assertEquals(50,first.get('scanned'));
+        System.assertEquals(0,((List<Map<String,Object>>)first.get('items')).size());
+        System.assertNotEquals(null,first.get('nextCursor'));
+        Map<String,Object> next=DTO_DashboardService.readPage(null,false,30,(Id)first.get('nextCursor'),(Datetime)first.get('asOf'));
+        System.assertEquals(1,next.get('scanned'));
+        System.assertEquals(null,next.get('nextCursor'));
+    }
+    @IsTest static void projectsOnlyAuthorizedRows(){
+        DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Passed');
+        insert as system run;
+        run=[SELECT Id,Name,Branch__c,Target__c,Target__r.Name,State__c,TestLevel__c,ClassName__c,ExecutionPhase__c,
+            CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c,DeploymentEvidence__c
+            FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+        Id branchId=Id.valueOf(Flosum__Branch__c.SObjectType.getDescribe().getKeyPrefix()+'000000000001');
+        run.Branch__c=branchId;
+        List<DTO_TestExecution__c> rows=new List<DTO_TestExecution__c>{run};
+        Map<Id,Flosum__Branch__c> visible=new Map<Id,Flosum__Branch__c>{branchId=>new Flosum__Branch__c(Id=branchId)};
+        Map<Id,DTO_TestExecution__c> internal=new Map<Id,DTO_TestExecution__c>{run.Id=>run};
+        System.assertEquals(1,DTO_DashboardService.projectRows(rows,visible,internal).size());
+        visible.clear();System.assertEquals(0,DTO_DashboardService.projectRows(rows,visible,internal).size());
+    }
 }

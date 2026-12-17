@@ -201,4 +201,27 @@ describe('DTO connectivity and runner',()=>{
   expect(associateDeployment).toHaveBeenCalledWith({branchId:'branch1',preId:'pre',postId:'post',logId:'log1'});
   expect(e.shadowRoot.textContent).toContain('Vínculo registrado');expect(startExecution).not.toHaveBeenCalled();
  });
+ it('opens dashboard on demand without triggering Apex tests',async()=>{
+  const e=mount();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard')).toBeNull();
+  button(e,'Abrir dashboard').click();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard').recordId).toBe('branch1');
+  button(e,'Fechar dashboard').click();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard')).toBeNull();
+  expect(startExecution).not.toHaveBeenCalled();expect(startTest).not.toHaveBeenCalled();
+ });
+ it('exports a selected comparison without starting remote tests',async()=>{
+  const e=await compared(2,2);
+  const oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL;
+  URL.createObjectURL=jest.fn(()=> 'blob:fixture');URL.revokeObjectURL=jest.fn();
+  jest.useFakeTimers();
+  const anchor=e.shadowRoot.querySelector('a[data-report-download]');
+  const click=jest.spyOn(anchor,'click').mockImplementation(()=>{});
+  try{
+   button(e,'Exportar comparação JSON').click();await flush();
+   expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/json');
+   expect(anchor.download).toBe('DTO-comparacao.json');expect(click).toHaveBeenCalledTimes(1);
+   expect(startExecution).not.toHaveBeenCalled();jest.advanceTimersByTime(30000);
+  }finally{jest.useRealTimers();URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;}
+ });
 });

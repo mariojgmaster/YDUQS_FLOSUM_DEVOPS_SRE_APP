@@ -36,12 +36,15 @@ public with sharing class DTO_DashboardService {
         Map<Id,DTO_TestExecution__c> internal=new Map<Id,DTO_TestExecution__c>([
             SELECT Id,DeploymentEvidence__c FROM DTO_TestExecution__c WHERE Id IN :allowedIds AND OwnerId=:actor WITH SYSTEM_MODE
         ]);
+        return new Map<String,Object>{'items'=>projectRows(runs,visible,internal),'nextCursor'=>cursor,'asOf'=>reference,'fromTime'=>fromTime,'scanned'=>runs.size()};
+    }
+    @TestVisible private static List<Map<String,Object>> projectRows(List<DTO_TestExecution__c> runs,Map<Id,Flosum__Branch__c> visible,Map<Id,DTO_TestExecution__c> internal){
         List<Map<String,Object>> items=new List<Map<String,Object>>();
         for(DTO_TestExecution__c run:runs){
-            if(!internal.containsKey(run.Id))continue;
+            if(!internal.containsKey(run.Id)||!visible.containsKey(run.Branch__c))continue;
             items.add(summarize(run,visible.get(run.Branch__c).Name,internal.get(run.Id).DeploymentEvidence__c));
         }
-        return new Map<String,Object>{'items'=>items,'nextCursor'=>cursor,'asOf'=>reference,'fromTime'=>fromTime,'scanned'=>runs.size()};
+        return items;
     }
     @TestVisible private static Map<String,Object> summarize(DTO_TestExecution__c run,String branchName,String evidence){
         String deploymentId;
