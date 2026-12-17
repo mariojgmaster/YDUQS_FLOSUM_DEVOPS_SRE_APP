@@ -565,6 +565,24 @@
         "DTO_ExecutionControllerTest",
         "DTO_ResultArchiveTest"
       ]
+    },
+    "dto-alpha33bc": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha33bc.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomField",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_ResultArchiveTest",
+        "DTO_CoverageArchiveTest"
+      ]
     }
   }
 }

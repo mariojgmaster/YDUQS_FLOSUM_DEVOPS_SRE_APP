@@ -45,7 +45,8 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             'pages'=>pages(m).size(),'expected'=>run.MethodsCompleted__c,'message'=>m.get('message')};
     }
     public static Boolean isComplete(DTO_TestExecution__c run){return state(manifest(run))=='Complete';}
-    public static Map<String,Object> begin(Id id){
+    public static Map<String,Object> begin(Id id){return begin(id,false);}
+    public static Map<String,Object> begin(Id id,Boolean autoCoverage){
         DTO_TestExecution__c run=owned(id,true);
         Map<String,Object> m=manifest(run);
         if(state(m)=='Complete'||state(m)=='Incomplete') return status(run);
@@ -57,6 +58,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             }
         }
         if(String.isBlank(run.RemoteJobId__c)||run.MethodsCompleted__c==null) throw new ArchiveException('Resultado remoto não confirmado.');
+        if(autoCoverage==true)m.put('autoCoverage',true);
         enqueue(run,m);
         m.put('state','Collecting');m.put('message','Coleta solicitada.');
         save(run,m);
@@ -87,6 +89,9 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                 }
             }
             save(current,m);
+            if(state(m)=='Complete' && m.get('autoCoverage')==true && run.CollectCoverage__c==true) {
+                DTO_CoverageArchive.tryStart(current.Id);
+            }
         }catch(Exception e){
             if(sp!=null) Database.rollback(sp);
             try{

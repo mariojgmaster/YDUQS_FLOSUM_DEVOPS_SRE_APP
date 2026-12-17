@@ -152,7 +152,8 @@ public with sharing class DTO_ExecutionController {
         if (accessible.isEmpty()) throw error('Execução indisponível.');
         DTO_TestExecution__c run = [
             SELECT Id, OwnerId, Branch__c, Target__c, State__c, RemoteJobId__c, RunResultId__c,
-                CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c, SnapshotManifest__c
+                CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c, SnapshotManifest__c,
+                CoverageManifest__c, RetentionDays__c, CompletedAt__c, CreatedDate, CollectCoverage__c
             FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
             AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
         ];
@@ -284,5 +285,37 @@ public with sharing class DTO_ExecutionController {
         Decimal count=Decimal.valueOf(String.valueOf(value));
         if(count<0||count>999999999||count!=count.setScale(0))throw error('Contagem de cobertura inválida.');
         return count;
+    }
+
+    public static Map<String,Object> remoteCoverageForArchive(DTO_TestExecution__c run,String cursor) {
+        DTO_TestTarget__c target=loadTarget(run.Target__c);
+        if(target.Organization__r==null || target.NamedCredential__c!=run.CredentialSnapshot__c ||
+            DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
+            throw error('Configuração do target alterada.');
+        return readCoverage(run.CredentialSnapshot__c,run.OrgIdSnapshot__c,cursor);
+    }
+    @AuraEnabled
+    public static Map<String,Object> snapshotManagement(Id branchId,Id executionId){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_CoverageArchive.management(run);}
+        catch(Exception e){throw error('Não foi possível consultar a gestão dos snapshots.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> captureCoverage(Id branchId,Id executionId){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_CoverageArchive.begin(run.Id);}
+        catch(Exception e){throw error('Não foi possível solicitar a captura de cobertura.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> historicalCoveragePage(Id branchId,Id executionId,String afterId){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_CoverageArchive.readPage(run,afterId);}
+        catch(Exception e){throw error('Snapshot de cobertura indisponível ou integridade não confirmada.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> saveRetention(Id branchId,Id executionId,Integer days){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_CoverageArchive.setRetention(run.Id,days);}
+        catch(Exception e){throw error('Não foi possível salvar a política de revisão de retenção.');}
     }
 }

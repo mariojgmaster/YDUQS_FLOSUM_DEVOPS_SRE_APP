@@ -8,3 +8,5 @@ Depois de o runner persistir um estado terminal confirmado (Passed, Failed, Abor
 5. Retestar cobertura atual, conexão, histórico e acesso sem PS adicional.
 ## Limites e próximos incrementos
 Não retroprocessar automaticamente execuções existentes. Arquivo automático é best effort, não garantia de completude quando alvo está indisponível ou limite de fila é atingido; verificar status. Sem coleta automática de cobertura, expurgo ou alteração de retenção nesta versão. A cobertura histórica será captura agregada datada, não exclusiva do job. Política de retenção será definida antes de qualquer exclusão.
+
+Homologação funcional: 11/11 critérios aprovados pelo operador, inclusive arquivamento automático, ausência de duplicação e regressões sem novas atribuições.

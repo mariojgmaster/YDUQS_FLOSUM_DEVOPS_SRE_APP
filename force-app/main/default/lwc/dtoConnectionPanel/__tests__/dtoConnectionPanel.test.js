@@ -1,3 +1,7 @@
+import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
+import historicalCoveragePage from '@salesforce/apex/DTO_ExecutionController.historicalCoveragePage';
+import captureCoverage from '@salesforce/apex/DTO_ExecutionController.captureCoverage';
+import snapshotManagement from '@salesforce/apex/DTO_ExecutionController.snapshotManagement';
 import { createElement } from 'lwc';
 import Component from 'c/dtoConnectionPanel';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
@@ -21,12 +25,16 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.regressionAvailable',()=>({d
 jest.mock('@salesforce/apex/DTO_ExecutionController.startTest',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.listExecutions',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.resumeMonitoring',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.snapshotManagement',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.captureCoverage',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.historicalCoveragePage',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.saveRetention',()=>({default:jest.fn()}),{virtual:true});
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
 function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
 describe('DTO connectivity and runner',()=>{
- beforeEach(()=>{jest.clearAllMocks();archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
+ beforeEach(()=>{jest.clearAllMocks();snapshotManagement.mockResolvedValue({state:'NotArchived',count:0,pages:0,fileCount:0,visibleFiles:0,visibleBytes:0,sizeComplete:true,retention:{days:0,due:false}});archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
  it('requires a target and probes only on click',async()=>{
   const e=mount();await flush();expect(testConnection).not.toHaveBeenCalled();
@@ -98,6 +106,24 @@ describe('DTO connectivity and runner',()=>{
   expect(coveragePage).toHaveBeenLastCalledWith({branchId:'branch1',targetId:'target1',afterId:'a'});
   expect(e.shadowRoot.textContent).toContain('ExampleTrigger');
   expect(e.shadowRoot.textContent).toContain('N/A');
+  expect(startTest).not.toHaveBeenCalled();expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('shows stored coverage and saves a review period without starting tests',async()=>{
+  listExecutions.mockResolvedValue([{Id:'r1',Name:'DTO-000001',State__c:'Passed',RemoteJobId__c:'707job'}]);
+  executionDetails.mockResolvedValue({items:[],source:'Archive'});
+  snapshotManagement.mockResolvedValue({state:'Complete',count:1,pages:1,fileCount:2,visibleFiles:2,visibleBytes:2048,sizeComplete:true,retention:{days:0,due:false}});
+  historicalCoveragePage.mockResolvedValue({items:[{id:'a',name:'Example',percent:80}],source:'CoverageArchive'});
+  saveRetention.mockResolvedValue({days:90,due:true,reviewAt:'2026-01-01T00:00:00Z'});
+  const e=mount();await flush();button(e,'Ver resultados').click();await flush();
+  expect(e.shadowRoot.textContent).toContain('2.00 KiB');
+  button(e,'Ver cobertura histórica').click();await flush();
+  expect(historicalCoveragePage).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1',afterId:null});
+  expect(coveragePage).not.toHaveBeenCalled();
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(c=>c.label==='Prazo para revisão');
+  combo.dispatchEvent(new CustomEvent('change',{detail:{value:'90'}}));await flush();
+  button(e,'Salvar política').click();await flush();
+  expect(saveRetention).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1',days:90});
+  expect(e.shadowRoot.textContent).toContain('Prazo de revisão atingido');
   expect(startTest).not.toHaveBeenCalled();expect(startExecution).not.toHaveBeenCalled();
  });
 });

@@ -61,7 +61,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
             AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth()) return false;
         Savepoint sp=Database.setSavepoint();
         try {
-            Map<String,Object> result=DTO_ResultArchive.begin(runId);
+            Map<String,Object> result=DTO_ResultArchive.begin(runId,true);
             return result.get('state')=='Collecting'||result.get('state')=='Complete';
         } catch(Exception e) {
             // Roll back only archive setup, never the preceding terminal execution update.

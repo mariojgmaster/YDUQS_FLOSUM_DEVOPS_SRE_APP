@@ -247,4 +247,12 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    @IsTest static void snapshotManagementRequiresAccessibleBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.snapshotManagement(null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.captureCoverage(null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.historicalCoveragePage(null,null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.saveRetention(null,null,90);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }

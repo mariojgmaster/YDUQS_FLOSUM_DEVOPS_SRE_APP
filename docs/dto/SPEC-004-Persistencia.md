@@ -17,3 +17,6 @@ Cobertura agregada atual consultada separadamente do snapshot do job, sem persis
 
 ## Alpha.3.3a
 Arquivamento automático dos métodos após confirmação terminal, reutilizando DTO_ResultArchive e seu manifesto. Elegibilidade: Branch, Job ID, contagem positiva e estado terminal. Isolar falhas de kickoff com savepoint após gravação do resultado; respeitar capacidade e profundidade da fila. Manter retomada manual e não repetir POST. Sem retroprocessamento, expurgo ou snapshots de cobertura ainda.
+
+## Alpha.3.3b/c
+Manifesto interno CoverageManifest__c separado dos métodos; páginas privadas verificadas, janela temporal de captura agregada não atômica, captura automática best effort após métodos se solicitada, manual para antigas. RetentionDays__c define revisão por execução, 0 indefinido ou 90/180/365/730 dias, sem exclusão. Inventário por versões referenciadas e ContentSize acessível; não é quota da org. Permissões e credenciais preservadas.
