@@ -199,6 +199,56 @@ def _safe_component_problem_markers(problem):
     return sorted(tokens.intersection(SAFE_COMPONENT_TOKENS))[:28]
 
 
+def _snapshot_test_diagnostics(item, method, method_root, allowed_names):
+    """Only reviewed synthetic DTO test, fixed error labels and source line numbers.
+
+    No raw message, trace, captured text, identifiers or org record values.
+    """
+    klass = "DTO_SnapshotPageStoreTest"
+    store = "DTO_SnapshotPageStore"
+    if klass not in allowed_names or store not in allowed_names:
+        return {}
+    if item.get("name") != klass or method not in _reviewed_test_methods(klass, method_root):
+        return {}
+    message = item.get("message")
+    message = message[:2000] if isinstance(message, str) else ""
+    codes = (
+        ("PAGE_WRITE_FAILED", r"\bDTO_PAGE_WRITE_FAILED\b"),
+        ("PAGE_UNAVAILABLE", r"\bDTO_PAGE_UNAVAILABLE\b"),
+        ("PAGE_SIZE", r"\bDTO_PAGE_SIZE\b"),
+        ("ACCESS_DENIED", r"\bDTO_ACCESS_DENIED\b"),
+        ("ASSERTION", r"System\.AssertException"),
+        ("HEAP_LIMIT", r"Apex heap size too large"),
+        ("DML_LIMIT", r"Too many DML"),
+        ("QUERY_LIMIT", r"Too many SOQL"),
+        ("DML", r"System\.DmlException"),
+        ("QUERY", r"System\.QueryException"),
+        ("STRING", r"System\.StringException"),
+        ("NULL", r"System\.NullPointerException"),
+        ("BOUNDS", r"System\.ListException"),
+        ("LIMIT", r"System\.LimitException"),
+    )
+    out = {"synthetic_failure_code": next((label for label, pat in codes
+            if re.search(pat, message)), "UNCLASSIFIED")}
+    trace = item.get("stackTrace")
+    if not isinstance(trace, str):
+        return out
+    # Return only a bounded integer for an exact reviewed class prefix.
+    for name, key in ((klass, "synthetic_test_line"), (store, "synthetic_store_line")):
+        match = re.search(r"(?:^|\n)Class\." + re.escape(name) +
+                          r"\.[A-Za-z][A-Za-z0-9_]*: line (\d{1,5}), column \d{1,5}",
+                          trace[:8000])
+        if match:
+            path = method_root / "force-app" / "main" / "default" / "classes" / (name + ".cls")
+            try:
+                line = int(match.group(1))
+                if 1 <= line <= len(path.read_text(encoding="utf-8").splitlines()):
+                    out[key] = line
+            except (OSError, ValueError):
+                pass
+    return out
+
+
 def detailed_report(payload, cli_exit, phase, allowed_names, method_root=None):
     """Full *enumeration* of failure records, not full raw org data.
 
@@ -257,6 +307,7 @@ def detailed_report(payload, cli_exit, phase, allowed_names, method_root=None):
                 if test_class in allowed_names and isinstance(method,str) and (
                         method in _reviewed_test_methods(test_class,method_root)):
                     record["reviewed_test_method"] = method
+                    record.update(_snapshot_test_diagnostics(item, method, method_root, allowed_names))
             if kind == "component":
                 record["problem_type"] = _safe_enum(
                     item.get("problemType"), {"Error", "Warning", "error", "warning"}
