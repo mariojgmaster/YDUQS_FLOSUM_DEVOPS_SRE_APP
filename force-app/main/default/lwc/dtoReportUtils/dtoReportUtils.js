@@ -10,7 +10,10 @@ export function csv(headers,rows){
 }
 export function download(anchor,name,content,mime='application/octet-stream'){
     if(!anchor)throw new Error('Download indisponível.');
-    const url=URL.createObjectURL(new Blob([content],{type:mime}));
+    // LWS blocks text/csv and MIME parameters. Keep CSV bytes and extension intact.
+    // Only the two DTO export formats are allowed; all CSV callers use binary.
+    const type=/\.json$/i.test(name)&&mime==='application/json'?'application/json':'application/octet-stream';
+    const url=URL.createObjectURL(new Blob([content],{type}));
     try{anchor.href=url;anchor.download=name.replace(/[^A-Za-z0-9_.-]/g,'_');anchor.click();}
     finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }

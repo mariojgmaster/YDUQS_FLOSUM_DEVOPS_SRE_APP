@@ -20,3 +20,18 @@ it('does not count partial runs or duplicate deployment links',()=>{
  expect(m.average).toBe(15);expect(m.median).toBe(15);expect(m.methods).toBe(20);
  expect(dailyTrend([])).toEqual([]);
 });
+
+it('maps explicit CSV MIME and parameters to LWS-safe binary but preserves JSON',()=>{
+ const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
+ URL.createObjectURL=jest.fn(()=> 'blob:fixture');URL.revokeObjectURL=jest.fn();jest.useFakeTimers();
+ try{
+  const anchor=document.createElement('a');jest.spyOn(anchor,'click').mockImplementation(()=>{});
+  const source=csv(['nome'],[['ação; teste']]);
+  download(anchor,'test.csv',source,'text/csv;charset=utf-8');
+  expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/octet-stream');
+  expect(anchor.download).toBe('test.csv');
+  download(anchor,'test.json','{"ok":true}','application/json');
+  expect(URL.createObjectURL.mock.calls[1][0].type).toBe('application/json');
+  expect(anchor.download).toBe('test.json');
+ }finally{jest.runOnlyPendingTimers();jest.useRealTimers();URL.createObjectURL=create;URL.revokeObjectURL=revoke;}
+});

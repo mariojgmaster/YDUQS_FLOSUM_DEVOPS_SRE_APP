@@ -791,6 +791,26 @@
         "DTO_AccessPolicyTest",
         "DTO_DashboardServiceTest"
       ]
+    },
+    "dto-040-i6-management": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i6-management.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_CoverageArchiveTest",
+        "DTO_ResultArchiveTest",
+        "DTO_DeploymentEvidenceTest",
+        "DTO_AccessPolicyTest",
+        "DTO_DashboardServiceTest",
+        "DTO_TestRunnerTest"
+      ]
     }
   }
 }

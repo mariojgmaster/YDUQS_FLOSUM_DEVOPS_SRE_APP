@@ -507,9 +507,43 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> snapshotManagement(Id branchId,Id executionId){
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
-        try{return DTO_CoverageArchive.management(run);}
+        try{Map<String,Object> result=DTO_CoverageArchive.management(run);result.put('canManageRetention',DTO_ConnectionController.canAdminister());return result;}
         catch(Exception e){throw error('Não foi possível consultar a gestão dos snapshots.');}
     }
+    // Bounded inventory for already visible, actor-owned terminal executions; no file IDs or manifest contents.
+    @AuraEnabled
+    public static List<Map<String,Object>> settingsInventory(List<Id> executionIds){
+        authorize();
+        if(executionIds==null||executionIds.isEmpty()||executionIds.size()>5)throw error('Selecione até cinco execuções.');
+        Set<Id> selected=new Set<Id>(executionIds);
+        if(selected.size()!=executionIds.size())throw error('Seleção inválida.');
+        for(Id id:selected)if(id==null||id.getSObjectType()!=DTO_TestExecution__c.SObjectType)throw error('Seleção inválida.');
+        try{
+            Id actor=UserInfo.getUserId();
+            Set<String> terminal=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
+            List<DTO_TestExecution__c> visible=[SELECT Id,Branch__c FROM DTO_TestExecution__c WHERE Id IN :selected
+                AND OwnerId=:actor AND State__c IN :terminal WITH USER_MODE];
+            Set<Id> branchIds=new Set<Id>();
+            for(DTO_TestExecution__c row:visible)if(row.Branch__c!=null)branchIds.add(row.Branch__c);
+            Set<Id> allowedBranches=DTO_AccessPolicy.visibleBranches(branchIds),allowedIds=new Set<Id>();
+            for(DTO_TestExecution__c row:visible)if(allowedBranches.contains(row.Branch__c))allowedIds.add(row.Id);
+            List<DTO_TestExecution__c> internal=[SELECT Id,Branch__c,State__c,MethodsCompleted__c,RetentionDays__c,CreatedDate,CompletedAt__c,SnapshotManifest__c,CoverageManifest__c
+                FROM DTO_TestExecution__c WHERE Id IN :allowedIds AND OwnerId=:actor AND Branch__c IN :allowedBranches AND State__c IN :terminal WITH SYSTEM_MODE];
+            List<Map<String,Object>> items=new List<Map<String,Object>>();
+            for(DTO_TestExecution__c run:internal)items.add(inventoryRow(run));
+            return items;
+        }catch(Exception e){throw error('Inventário indisponível. Verifique o acesso às execuções.');}
+    }
+    @TestVisible private static Map<String,Object> inventoryRow(DTO_TestExecution__c run){
+        try{
+            Map<String,Object> info=DTO_CoverageArchive.management(run);
+            Map<String,Object> methodInfo=DTO_ResultArchive.status(run);
+            return new Map<String,Object>{'id'=>run.Id,'coverageState'=>info.get('state'),'methodState'=>methodInfo.get('state'),
+                'fileCount'=>info.get('fileCount'),'visibleFiles'=>info.get('visibleFiles'),'visibleBytes'=>info.get('visibleBytes'),
+                'sizeComplete'=>info.get('sizeComplete'),'retention'=>info.get('retention'),'available'=>true};
+        }catch(Exception e){return new Map<String,Object>{'id'=>run.Id,'available'=>false};}
+    }
+
     @AuraEnabled
     public static Map<String,Object> captureCoverage(Id branchId,Id executionId){
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
@@ -525,7 +559,8 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> saveRetention(Id branchId,Id executionId,Integer days){
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
-        try{return DTO_CoverageArchive.setRetention(run.Id,days);}
+        if(!DTO_ConnectionController.canAdminister())throw error('Apenas DTO Admin pode alterar retenção.');
+        try{return DTO_CoverageArchive.setRetentionForBranch(run.Id,branchId,days);}
         catch(Exception e){throw error('Não foi possível salvar a política de revisão de retenção.');}
     }
 

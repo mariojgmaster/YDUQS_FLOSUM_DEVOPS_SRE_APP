@@ -64,7 +64,7 @@
                         <div class="slds-scrollable_x slds-var-m-top_medium"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Páginas</th><th scope="col">Registros</th><th scope="col">Integridade</th></tr></thead><tbody><template for:each={storageRows} for:item="r"><tr key={r.key}><th scope="row">{r.label}</th><td>{r.status}</td><td>{r.pages}</td><td>{r.count}</td><td>{r.integrity}</td></tr></template></tbody></table></div>
                         <template lwc:if={partialInventory}><p class="warning-text">Inventário parcial: nem todos os arquivos estão acessíveis.</p></template>
                         <template lwc:if={retentionDue}><p class="warning-text">Revisão de retenção pendente.</p></template>
-                        <p class="note slds-var-m-top_small">Inventário da execução, não quota global da organização. Nenhum arquivo é excluído automaticamente. A alteração administrativa de retenção será habilitada no incremento de Configurações.</p>
+                        <p class="note slds-var-m-top_small">Inventário da execução, não quota global da organização. Nenhum arquivo é excluído automaticamente. Administradores podem alterar o prazo na aba Configurações.</p>
                     </template>
                     <template lwc:else><div class="empty">Inventário disponível após conclusão da execução.</div></template>
                 </lightning-tab>

@@ -46,7 +46,7 @@ function mount(){const e=createElement('c-dto-legacy-workspace',{is:Component});
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
 function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
 describe('DTO connectivity and runner',()=>{
- beforeEach(()=>{jest.clearAllMocks();snapshotManagement.mockResolvedValue({state:'NotArchived',count:0,pages:0,fileCount:0,visibleFiles:0,visibleBytes:0,sizeComplete:true,retention:{days:0,due:false}});archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
+ beforeEach(()=>{jest.clearAllMocks();snapshotManagement.mockResolvedValue({state:'NotArchived',count:0,pages:0,fileCount:0,visibleFiles:0,visibleBytes:0,sizeComplete:true,canManageRetention:true,retention:{days:0,due:false}});archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
  it('requires a target and probes only on click',async()=>{
   const e=mount();await flush();expect(testConnection).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('DTO connectivity and runner',()=>{
  it('shows stored coverage and saves a review period without starting tests',async()=>{
   listExecutions.mockResolvedValue([{Id:'r1',Name:'DTO-000001',State__c:'Passed',RemoteJobId__c:'707job'}]);
   executionDetails.mockResolvedValue({items:[],source:'Archive'});
-  snapshotManagement.mockResolvedValue({state:'Complete',count:1,pages:1,fileCount:2,visibleFiles:2,visibleBytes:2048,sizeComplete:true,retention:{days:0,due:false}});
+  snapshotManagement.mockResolvedValue({state:'Complete',count:1,pages:1,fileCount:2,visibleFiles:2,visibleBytes:2048,sizeComplete:true,canManageRetention:true,retention:{days:0,due:false}});
   historicalCoveragePage.mockResolvedValue({items:[{id:'a',name:'Example',percent:80}],source:'CoverageArchive'});
   saveRetention.mockResolvedValue({days:90,due:true,reviewAt:'2026-01-01T00:00:00Z'});
   const e=mount();await flush();button(e,'Ver resultados').click();await flush();
