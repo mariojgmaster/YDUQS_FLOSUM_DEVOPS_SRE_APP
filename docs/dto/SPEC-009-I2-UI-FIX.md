@@ -1,0 +1,5 @@
+# I2 — correção visual após homologação DevSreFeat
+
+Referência aprovada: DTO_040_Wireframes.html, cenários Branch 01–16. Substituição dos quatro cartões por etapas em coluna (Conexão, Solicitação, Apex, Arquivamento, Cobertura), marcas circulares e barra dentro da etapa Apex; resumo compacto de conclusão com métodos, falhas e tempo remoto indisponível, etapas recolhíveis, link em nova aba. Histórico terminal não abre automaticamente: botão Última execução recupera o resultado não dispensado. Execução ativa/coleta são recuperadas abertas; submissão explícita mantém resumo aberto até dispensa. Estados de erro preservam distinção entre teste e captura. Nenhuma alteração no motor Apex, autorizações ou DML. Não inventar job remoto, duração remota, total ou integridade de snapshot; o contrato atual confirma manifesto, não revalidação integral. 
+
+Pacote LWC-only de sandbox: NoTestRun (nenhuma alteração Apex; regressão Jest específica obrigatória), dry-run antes de deploy real conforme regra DTO. Rollback: bundle anterior do commit c268ded772b28d541f15d5b1140b0ea147d115a1, por nova validação/implantação explícita. Homologação visual live pendente.

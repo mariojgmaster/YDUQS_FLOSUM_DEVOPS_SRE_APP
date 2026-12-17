@@ -711,6 +711,16 @@
         "DTO_AccessPolicyTest",
         "DTO_SnapshotPageStoreTest"
       ]
+    },
+    "dto-040-i2-ui-hotfix": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i2-ui-hotfix.xml",
+      "allowed_types": [
+        "LightningComponentBundle"
+      ],
+      "test_level": "NoTestRun",
+      "tests": []
     }
   }
 }
