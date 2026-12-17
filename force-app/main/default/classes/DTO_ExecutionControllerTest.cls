@@ -199,7 +199,7 @@ private class DTO_ExecutionControllerTest {
                 res.setBody(production?'{"records":[{"Id":"00D000000000001","IsSandbox":false,"OrganizationType":"Enterprise Edition"}]}':'{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
             }else{
                 System.assert(url.contains('FROM ApexCodeCoverageAggregate'));
-                System.assert(url.contains('ORDER BY Id LIMIT 51'));
+                System.assert(url.contains('ORDER BY Id LIMIT 51')||url.contains('ORDER BY Id LIMIT 201'));
                 if(denied){res.setStatusCode(403);res.setBody('{}');return res;}
                 List<Object> rows=new List<Object>();
                 for(Integer i=1;i<=count;i++){
@@ -228,6 +228,14 @@ private class DTO_ExecutionControllerTest {
         result=DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',(String)result.get('nextCursor'));
         System.assertEquals(null,result.get('nextCursor'));
     }
+    @IsTest static void globalCoverageUsesBoundedLargerPage(){
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(201,false,false,false));
+        Map<String,Object> r=DTO_ExecutionController.readCoverageSized('DTO_Test','00D000000000001',null,200);
+        System.assertEquals(200,((List<Map<String,Object>>)r.get('items')).size());
+        System.assertNotEquals(null,r.get('nextCursor'));
+        try{DTO_ExecutionController.readCoverageSized('DTO_Test','00D000000000001',null,201);System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('página'));}
+    }
     @IsTest static void rejectsUnsafeCoverageRequests(){
         try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001','bad cursor');System.assert(false);}
         catch(AuraHandledException e){System.assert(e.getMessage().contains('Cursor'));}
@@ -245,6 +253,10 @@ private class DTO_ExecutionControllerTest {
         System.runAs(operator()){
             try{DTO_ExecutionController.coveragePage(null,null,null);System.assert(false);}
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.appCurrentCoveragePage(null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('target'));}
+            try{DTO_ExecutionController.appCurrentCoveragePage(UserInfo.getUserId(),null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('target'));}
         }
     }
     @IsTest static void snapshotManagementRequiresAccessibleBranch(){

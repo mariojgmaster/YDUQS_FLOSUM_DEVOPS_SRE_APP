@@ -1,0 +1,131 @@
+<template>
+    <template lwc:if={allowed}>
+        <main class="workspace">
+            <header class="header">
+                <div><h1>{title}</h1><p>{subtitle}</p></div>
+                <lightning-button icon-name="utility:refresh" label="Atualizar" onclick={refresh} disabled={busy}></lightning-button>
+            </header>
+            <div class="period">
+                <lightning-combobox label="Período do histórico" value={days} options={periods} onchange={changePeriod} disabled={busy}></lightning-combobox>
+                <span class="muted">Execuções próprias em Branches autorizadas.</span>
+            </div>
+            <template lwc:if={busy}><div class="notice" role="status"><lightning-icon icon-name="utility:sync" size="x-small"></lightning-icon>{progress}</div></template>
+            <template lwc:if={error}><div class="notice error" role="alert"><lightning-icon icon-name="utility:error" size="x-small" variant="error"></lightning-icon>{error}</div></template>
+            <template lwc:if={success}><div class="notice success" role="status"><lightning-icon icon-name="utility:success" size="x-small" variant="success"></lightning-icon>{success}</div></template>
+            <template lwc:if={reportsMode}>
+                <section class="report-grid" aria-label="Tipos de relatório">
+                    <template for:each={reportCards} for:item="r">
+                        <button key={r.id} data-type={r.id} class={r.css} onclick={chooseReport} disabled={busy}>
+                            <span class="report-head"><lightning-icon icon-name="utility:description" size="small"></lightning-icon><span class="format">{r.format}</span></span>
+                            <strong>{r.title}</strong><span class="muted">{r.description}</span>
+                        </button>
+                    </template>
+                </section>
+                <h2 class="section-title">Configurar relatório: {selectedReport.title}</h2>
+            </template>
+            <template lwc:if={showPairForm}>
+                <section class="panel">
+                    <h2>Selecionar execuções</h2>
+                    <div class="filters cols4">
+                        <lightning-combobox label="Branch" data-field="branch" value={branch} options={branchOptions} onchange={changeBranch} disabled={busy} placeholder="Selecione a Branch"></lightning-combobox>
+                        <lightning-combobox label="Target" data-field="target" value={pairTarget} options={pairTargetOptions} onchange={changePairTarget} disabled={pairTargetDisabled} placeholder="Selecione o target"></lightning-combobox>
+                        <lightning-combobox label="Pre-Deployment" data-field="pre" value={preId} options={preOptions} onchange={changePre} disabled={pairRunDisabled} placeholder="Selecione o Pre"></lightning-combobox>
+                        <lightning-combobox label="Post-Deployment" data-field="post" value={postId} options={postOptions} onchange={changePost} disabled={pairRunDisabled} placeholder="Selecione o Post"></lightning-combobox>
+                    </div>
+                    <p class="muted">Execuções concluídas, distintas, com escopos equivalentes e a mesma identidade de organização.</p>
+                    <template lwc:if={comparisonMode}><div class="actions"><lightning-button variant="brand" label="Comparar" onclick={runComparison} disabled={pairDisabled}></lightning-button></div></template>
+                </section>
+            </template>
+            <template lwc:if={comparisonMode}>
+                <template lwc:if={summary}>
+                    <div class="pair-grid">
+                        <section class="panel"><span class="tag">PRE-DEPLOYMENT</span><h2>{summary.pre.name}</h2><div class="pair-value">{summary.pre.state}</div><p>{summary.pre.level} · {summary.pre.className}</p><p class="muted">Concluído: <lightning-formatted-date-time value={summary.pre.completedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time></p><p>Arquivo: {summary.pre.archiveState} · Cobertura: {summary.pre.coverage.state}</p></section>
+                        <section class="panel"><span class="tag post">POST-DEPLOYMENT</span><h2>{summary.post.name}</h2><div class="pair-value">{summary.post.state}</div><p>{summary.post.level} · {summary.post.className}</p><p class="muted">Concluído: <lightning-formatted-date-time value={summary.post.completedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time></p><p>Arquivo: {summary.post.archiveState} · Cobertura: {summary.post.coverage.state}</p></section>
+                    </div>
+                    <section class="panel">
+                        <lightning-tabset active-tab-value={comparisonTab}>
+                            <lightning-tab label="Resumo" value="summary" onactive={changeComparisonTab}>
+                                <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Indicador</th><th scope="col">Pre</th><th scope="col">Post</th><th scope="col">Delta</th></tr></thead><tbody><template for:each={summaryRows} for:item="r"><tr key={r.key}><th scope="row">{r.label}</th><td>{r.preLabel}</td><td>{r.postLabel}</td><td>{r.deltaLabel}</td></tr></template></tbody></table></div>
+                                <div class="kpis"><template for:each={methodCounts} for:item="m"><div class="kpi" key={m.key}><span>{m.label}</span><strong>{m.value}</strong></div></template></div>
+                                <p class="muted">Classificação nominal disponível após consultar os métodos. Contagens iguais não garantem ausência de regressão.</p>
+                                <div class="actions"><lightning-button label="Exportar comparação JSON" onclick={exportComparison} disabled={busy}></lightning-button></div>
+                            </lightning-tab>
+                            <lightning-tab label="Métodos" value="methods" onactive={changeComparisonTab}>
+                                <div class="section-head"><h2>Comparação nominal</h2><lightning-button label="Consultar métodos" variant="brand" onclick={loadMethods} disabled={methodDisabled}></lightning-button></div>
+                                <template lwc:if={methodAvailable}><p class="muted">Correspondência por namespace, classe e método.</p></template><template lwc:else><p class="empty">Os dois arquivos de métodos precisam estar completos.</p></template>
+                                <template lwc:if={methods}>
+                                    <div class="kpis"><template for:each={methodCounts} for:item="m"><div class="kpi" key={m.key}><span>{m.label}</span><strong>{m.value}</strong></div></template></div>
+                                    <div class="filters cols3"><lightning-input type="search" label="Buscar" value={search} onchange={changeSearch} disabled={busy}></lightning-input><lightning-combobox label="Classificação" value={category} options={categoryOptions} onchange={changeCategory} disabled={busy}></lightning-combobox><div class="filter-action"><lightning-button label="Exportar CSV" onclick={exportMethods} disabled={busy}></lightning-button></div></div>
+                                    <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Classe / método</th><th scope="col">Pre</th><th scope="col">Post</th><th scope="col">Classificação</th></tr></thead><tbody><template for:each={pageRows} for:item="r"><tr key={r.key}><th scope="row">{r.name}</th><td>{r.preLabel}</td><td>{r.postLabel}</td><td>{r.label}</td></tr></template></tbody></table></div><template lwc:if={pageRows.length}></template><template lwc:else><p class="empty">Nenhum registro para os filtros selecionados.</p></template><div class="pager"><span>{pageInfo}</span><lightning-button label="Anterior" onclick={prev} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima" onclick={next} disabled={nextDisabled}></lightning-button></div>
+                                </template>
+                            </lightning-tab>
+                            <lightning-tab label="Code Coverage" value="coverage" onactive={changeComparisonTab}>
+                                <div class="section-head"><h2>Variação de cobertura</h2><lightning-button label="Consultar cobertura" variant="brand" onclick={loadCoverageDiff} disabled={diffCoverageDisabled}></lightning-button></div>
+                                <p class="muted">Cobertura agregada do target, capturada em uma janela não atômica. Ausência não significa zero.</p>
+                                <div class="capture-window"><div>Pre: {summary.pre.coverage.firstCapturedAt} — {summary.pre.coverage.lastCapturedAt}</div><div>Post: {summary.post.coverage.firstCapturedAt} — {summary.post.coverage.lastCapturedAt}</div></div>
+                                <template lwc:if={diffCoverageAvailable}></template><template lwc:else><p class="empty">São necessários dois snapshots completos.</p></template>
+                                <template lwc:if={coverageComparison}>
+                                    <div class="kpis"><template for:each={coverageCounts} for:item="m"><div class="kpi" key={m.key}><span>{m.label}</span><strong>{m.value}</strong></div></template></div>
+                                    <div class="filters cols4"><lightning-input type="search" label="Buscar" value={search} onchange={changeSearch} disabled={busy}></lightning-input><lightning-combobox label="Classificação" value={category} options={categoryOptions} onchange={changeCategory} disabled={busy}></lightning-combobox><lightning-combobox label="Tipo" value={kind} options={kinds} onchange={changeKind} disabled={busy}></lightning-combobox><div class="filter-action"><lightning-button label="Exportar CSV" onclick={exportCoverageDiff} disabled={busy}></lightning-button></div></div>
+                                    <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Componente</th><th scope="col">Tipo</th><th scope="col">Pre</th><th scope="col">Post</th><th scope="col">Delta</th><th scope="col">Classificação</th></tr></thead><tbody><template for:each={pageRows} for:item="r"><tr key={r.key}><th scope="row">{r.name}</th><td>{r.kind}</td><td>{r.preLabel}<span class="cell-sub">{r.preLines}</span></td><td>{r.postLabel}<span class="cell-sub">{r.postLines}</span></td><td>{r.delta}</td><td>{r.label}</td></tr></template></tbody></table></div><template lwc:if={pageRows.length}></template><template lwc:else><p class="empty">Nenhum registro para os filtros selecionados.</p></template><div class="pager"><span>{pageInfo}</span><lightning-button label="Anterior" onclick={prev} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima" onclick={next} disabled={nextDisabled}></lightning-button></div>
+                                </template>
+                            </lightning-tab>
+                            <lightning-tab label="Deployment" value="deployment" onactive={changeComparisonTab}>
+                                <div class="section-head"><h2>Evidência Flosum</h2><lightning-button variant="brand" label="Consultar Metadata Logs" onclick={findDeployments} disabled={busy}></lightning-button></div>
+                                <p class="muted">A janela começa na conclusão Pre e termina na solicitação Post. A associação não comprova causalidade.</p>
+                                <p>Janela UTC: {summary.pre.completedAt} — {summary.post.createdAt}</p>
+                                <template lwc:if={evidence}>
+                                    <div class="kpis"><div class="kpi"><span>Jobs observados</span><strong>{evidence.observedJobs}</strong></div><div class="kpi"><span>Logs não confirmados</span><strong>{evidence.unconfirmedLogs}</strong></div></div>
+                                    <template lwc:if={evidence.truncated}><div class="notice error">Consulta limitada: associação bloqueada.</div></template>
+                                    <template lwc:if={evidence.ambiguous}><div class="notice warning">Janela ambígua ou sem candidato único. Não há atribuição causal automática.</div></template>
+                                    <template lwc:if={savedEvidence}>
+                                        <template lwc:if={savedHref}><div class="notice success">Vínculo histórico: <a href={savedHref} target="_blank" rel="noopener noreferrer">{savedEvidence.name}</a></div></template>
+                                        <template lwc:else><div class="notice warning">Vínculo histórico existente, indisponível para este par. Não pode ser sobrescrito.</div></template>
+                                    </template>
+                                    <template lwc:else>
+                                        <lightning-combobox label="Metadata Log elegível" value={logId} options={candidateOptions} onchange={changeLog} disabled={evidenceLocked} placeholder="Selecione manualmente"></lightning-combobox>
+                                        <lightning-input type="checkbox" label="Confirmo a associação histórica a este deployment" checked={confirmed} onchange={changeConfirmed} disabled={evidenceLocked}></lightning-input>
+                                        <div class="actions"><lightning-button label="Associar deployment" variant="brand" onclick={linkDeployment} disabled={associationDisabled}></lightning-button></div>
+                                    </template>
+                                </template>
+                            </lightning-tab>
+                        </lightning-tabset>
+                    </section>
+                </template>
+                <template lwc:else><section class="panel empty"><lightning-icon icon-name="utility:compare" size="medium"></lightning-icon><h2>Nenhuma comparação selecionada</h2><p>Selecione duas execuções e clique em Comparar.</p></section></template>
+            </template>
+            <template lwc:if={coverageMode}>
+                <section class="panel">
+                    <lightning-tabset active-tab-value={coverageTab}>
+                        <lightning-tab label="Cobertura atual" value="current" onactive={changeCoverageTab}></lightning-tab>
+                        <lightning-tab label="Cobertura histórica" value="historical" onactive={changeCoverageTab}></lightning-tab>
+                    </lightning-tabset>
+                    <div class="filters cols3">
+                        <lightning-combobox label="Target" value={coverageTarget} options={coverageTargetOptions} onchange={changeCoverageTarget} disabled={busy} placeholder="Selecione o target"></lightning-combobox>
+                        <template lwc:if={historical}><lightning-combobox label="Execução" value={coverageRun} options={coverageRunOptions} onchange={changeCoverageRun} disabled={coverageRunDisabled} placeholder="Selecione a execução"></lightning-combobox></template>
+                        <div class="filter-action"><lightning-button label="Consultar" variant="brand" onclick={consultCoverage} disabled={consultDisabled}></lightning-button></div>
+                    </div>
+                    <p class="muted">A consulta não inicia testes nem uma nova captura. Os dados são agregados e a janela de leitura não é atômica.</p>
+                    <template lwc:if={coverageResult}>
+                        <div class="kpis"><div class="kpi"><span>Componentes</span><strong>{coverageSummary.components}</strong></div><div class="kpi"><span>Cobertura dos componentes retornados</span><strong>{coverageSummary.percent}</strong></div><div class="kpi"><span>Linhas cobertas</span><strong>{coverageSummary.covered}</strong></div><div class="kpi"><span>Total de linhas</span><strong>{coverageSummary.total}</strong></div></div>
+                        <p class="capture-window">Janela UTC: {coverageResult.first} — {coverageResult.last}</p>
+                        <div class="filters cols3"><lightning-input type="search" label="Buscar" value={search} onchange={changeSearch} disabled={busy}></lightning-input><lightning-combobox label="Tipo" value={kind} options={kinds} onchange={changeKind} disabled={busy}></lightning-combobox><template lwc:if={historical}><div class="filter-action"><lightning-button label="Exportar snapshot CSV" onclick={exportCoverage} disabled={coverageExportDisabled}></lightning-button></div></template></div>
+                        <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Componente</th><th scope="col">Tipo</th><th scope="col">Cobertas</th><th scope="col">Não cobertas</th><th scope="col">Total</th><th scope="col">Cobertura</th></tr></thead><tbody><template for:each={pageRows} for:item="r"><tr key={r.key}><th scope="row">{r.name}</th><td>{r.kind}</td><td>{r.covered}</td><td>{r.uncovered}</td><td>{r.total}</td><td><span>{r.percentLabel}</span><div class="track"><div class={r.barClass} style={r.barStyle}></div></div></td></tr></template></tbody></table></div><template lwc:if={pageRows.length}></template><template lwc:else><p class="empty">Nenhum registro para os filtros selecionados.</p></template><div class="pager"><span>{pageInfo}</span><lightning-button label="Anterior" onclick={prev} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima" onclick={next} disabled={nextDisabled}></lightning-button></div>
+                    </template>
+                    <template lwc:else><div class="empty"><lightning-icon icon-name="utility:chart" size="medium"></lightning-icon><h2>Nenhum resultado consultado</h2><p>Selecione os parâmetros e clique em Consultar.</p></div></template>
+                </section>
+            </template>
+            <template lwc:if={reportsMode}>
+                <section class="panel">
+                    <template lwc:if={historyReport}><div class="filters cols4"><lightning-combobox label="Branch" value={reportBranch} options={reportBranchOptions} onchange={changeReportBranch} disabled={busy}></lightning-combobox><lightning-combobox label="Target" value={reportTarget} options={reportTargetOptions} onchange={changeReportTarget} disabled={busy}></lightning-combobox><lightning-combobox label="Estado" value={reportState} options={reportStateOptions} onchange={changeReportState} disabled={busy}></lightning-combobox><lightning-combobox label="Fase" value={reportPhase} options={reportPhaseOptions} onchange={changeReportPhase} disabled={busy}></lightning-combobox></div></template>
+                    <template lwc:if={archiveReport}><div class="filters cols3"><lightning-combobox label="Target" value={archiveTarget} options={archiveTargetOptions} onchange={changeArchiveTarget} disabled={busy} placeholder="Selecione o target"></lightning-combobox><lightning-combobox label="Execução arquivada" value={archiveRun} options={archiveRunOptions} onchange={changeArchiveRun} disabled={archiveRunDisabled} placeholder="Selecione a execução"></lightning-combobox></div></template>
+                    <template lwc:if={consolidatedReport}><div class="checks"><lightning-input type="checkbox" label="Incluir comparação nominal" checked={includeMethods} onchange={changeIncludeMethods} disabled={busy}></lightning-input><lightning-input type="checkbox" label="Incluir comparação de cobertura" checked={includeCoverage} onchange={changeIncludeCoverage} disabled={busy}></lightning-input><lightning-input type="checkbox" label="Consultar evidência de deployment" checked={includeEvidence} onchange={changeIncludeEvidence} disabled={busy}></lightning-input></div></template>
+                    <p class="muted">Formato: {selectedReport.format}. Dados revalidados ao gerar o arquivo. Nenhum arquivo parcial será disponibilizado.</p>
+                    <div class="actions"><lightning-button variant="brand" icon-name="utility:download" label="Gerar relatório" onclick={generateReport} disabled={reportDisabled}></lightning-button></div>
+                </section>
+            </template>
+            <a data-download class="slds-hide" aria-hidden="true" tabindex="-1">Download</a>
+        </main>
+    </template>
+    <template lwc:else><div class="empty">Você não possui permissão para acessar o DTO.</div></template>
+</template>
