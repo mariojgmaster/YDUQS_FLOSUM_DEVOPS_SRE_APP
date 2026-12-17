@@ -204,15 +204,32 @@ def _snapshot_test_diagnostics(item, method, method_root, allowed_names):
 
     No raw message, trace, captured text, identifiers or org record values.
     """
-    klass = "DTO_SnapshotPageStoreTest"
-    store = "DTO_SnapshotPageStore"
-    if klass not in allowed_names or store not in allowed_names:
+    pairs = {"DTO_SnapshotPageStoreTest": "DTO_SnapshotPageStore",
+             "DTO_AccessPolicyTest": "DTO_AccessPolicy"}
+    klass = item.get("name")
+    store = pairs.get(klass) if isinstance(klass,str) else None
+    if store is None or klass not in allowed_names or store not in allowed_names:
         return {}
     if item.get("name") != klass or method not in _reviewed_test_methods(klass, method_root):
         return {}
     message = item.get("message")
     message = message[:2000] if isinstance(message, str) else ""
     codes = (
+        ("I1C_BRANCH_NATIVE", r"\bI1C_[A-Z_]*BRANCH_NATIVE[A-Z_]*\b"),
+        ("I1C_SHARE_TYPE", r"\bI1C_SHARE_TYPE(?:_E)?\b"),
+        ("I1C_CROSS_BRANCH", r"\bI1C_CROSS_BRANCH_[A-Z_]+\b"),
+        ("I1C_WRITE_OWNER_ONLY", r"\bI1C_WRITE_OWNER_ONLY\b"),
+        ("I1C_LIST_DENIED", r"\bI1C_LIST_DENIED\b"),
+        ("I1C_SUMMARY_DENIED", r"\bI1C_SUMMARY_DENIED\b"),
+        ("I1C_SNAPSHOT_DENIED", r"\bI1C_SNAPSHOT_DENIED\b"),
+        ("I1C_E_BRANCH", r"\bI1C_E_BRANCH_WITHOUT_DTO\b"),
+        ("REQUIRED_FIELD", r"REQUIRED_FIELD_MISSING"),
+        ("FIELD_INTEGRITY", r"FIELD_INTEGRITY_EXCEPTION"),
+        ("INSUFFICIENT_ACCESS", r"INSUFFICIENT_ACCESS|NoAccessException"),
+        ("MIXED_DML", r"MIXED_DML_OPERATION"),
+        ("VALIDATION_RULE", r"FIELD_CUSTOM_VALIDATION_EXCEPTION"),
+        ("INVALID_CROSS_REFERENCE", r"INVALID_CROSS_REFERENCE_KEY"),
+        ("TRIGGER_FAILURE", r"CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY"),
         ("PAGE_WRITE_FAILED", r"\bDTO_PAGE_WRITE_FAILED\b"),
         ("PAGE_UNAVAILABLE", r"\bDTO_PAGE_UNAVAILABLE\b"),
         ("PAGE_SIZE", r"\bDTO_PAGE_SIZE\b"),

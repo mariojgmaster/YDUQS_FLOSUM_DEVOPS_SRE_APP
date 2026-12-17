@@ -22,28 +22,9 @@ public without sharing class DTO_SnapshotPageStore {
     }
 
     private static void authorize(Id branchId, Id executionId, Boolean writing) {
-        if (!FeatureManagement.checkPermission('DTO_Operate') ||
-            branchId == null || executionId == null ||
-            branchId.getSObjectType() != Flosum__Branch__c.SObjectType ||
-            executionId.getSObjectType() != DTO_TestExecution__c.SObjectType ||
-            !Flosum__Branch__c.SObjectType.getDescribe().isAccessible() ||
-            !Flosum__Branch__c.Id.getDescribe().isAccessible() ||
-            !DTO_TestExecution__c.SObjectType.getDescribe().isAccessible() ||
-            !DTO_TestExecution__c.Branch__c.getDescribe().isAccessible()) {
-            throw new SnapshotException('DTO_ACCESS_DENIED');
-        }
-        List<Flosum__Branch__c> branches;
         try {
-            branches = [SELECT Id FROM Flosum__Branch__c
-                WHERE Id=:branchId WITH USER_MODE LIMIT 1];
-        } catch (QueryException ex) {
-            throw new SnapshotException('DTO_ACCESS_DENIED');
-        }
-        if (branches.isEmpty()) throw new SnapshotException('DTO_ACCESS_DENIED');
-        List<DTO_TestExecution__c> executions = [SELECT OwnerId FROM DTO_TestExecution__c
-            WHERE Id=:executionId AND Branch__c=:branchId WITH SYSTEM_MODE LIMIT 1];
-        if (executions.isEmpty() ||
-            (writing && executions[0].OwnerId != UserInfo.getUserId())) {
+            DTO_AccessPolicy.requireExecution(branchId,executionId,writing);
+        } catch(DTO_AccessPolicy.AccessException ex) {
             throw new SnapshotException('DTO_ACCESS_DENIED');
         }
     }

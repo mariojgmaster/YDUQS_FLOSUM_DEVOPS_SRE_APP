@@ -1,0 +1,9 @@
+# DTO 0.4.0 I1c — autorização central por Branch
+
+I1b: deploy real na DevSreFeat, [issue #382](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/issues/382), [run 50107895842](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50107895842), SHA `d5d1c4d214e28e632aa12308a59fb419010b25e6`: Salesforce Succeeded; 6/6 testes Apex, zero erros de componentes/testes e avisos de cobertura. Compare [run 50108276693](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50108276693) reconfirmou presença dos 10 membros; reportou diferenças sem atribuição integral, não distinguindo normalização de metadados de drift. Não afirmar igualdade byte a byte.
+
+I1c: DTO_AccessPolicy sem endpoint, sem grants, consulta Branch em USER_MODE a cada chamada; checagem de capacidade, IDs tipados, CRUD/FLS, escopo por Branch e owner para escrita. Projeção mínima de histórico interno (51 linhas; paginação de 50), protegida por FLS, sem dados de credencial/manifesto. Nenhuma alteração operacional dos endpoints legacy ou dos arquivos existentes. SnapshotPageStore delega ao gate preservando a exceção legada.
+
+Teste A/B/C/D/E: atores sintéticos, Branches e execuções de teste; PermissionSet de Branch read criado apenas na transação de teste, sem ViewAll; B lê A pelo serviço mas não CRUD direto da execução; C e Admin sem Branch e E sem DTO negados; ID/cursor de outra Branch e escrita de outro owner recusados. Revogação nativa por remoção do share sintético ou da concessão de CRUD se OWD já permite leitura. Tudo rollback em Apex tests. Sem DML em registros reais e sem alterações de OWD/PS operacionais.
+
+Gate restante: cobertura de revogação por sharing especificamente se OWD público; integração aos endpoints de listagem/overview/comparação/exportação, volume 3.400 métodos, reconciliação de manifesto/legado. Revisão administrativa DTO_Administer e PS aditivo em fase própria após comparar metadata org-side.
