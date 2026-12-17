@@ -441,4 +441,14 @@ public with sharing class DTO_ExecutionController {
         catch(AuraHandledException e){throw e;}
         catch(Exception e){throw error('Não foi possível confirmar a associação ao deployment.');}
     }
+
+    @AuraEnabled
+    public static Map<String,Object> dashboardPage(Id branchId,Boolean allBranches,Integer days,Id afterId,Datetime asOf){
+        authorize();
+        verifyBranch(branchId);
+        if(!canReadRegression())throw error('Atribua DTO Test Admin para acessar o dashboard.');
+        try{return DTO_DashboardService.readPage(branchId,allBranches,days,afterId,asOf);}
+        catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Não foi possível consultar os indicadores. Verifique o acesso aos registros.');}
+    }
 }

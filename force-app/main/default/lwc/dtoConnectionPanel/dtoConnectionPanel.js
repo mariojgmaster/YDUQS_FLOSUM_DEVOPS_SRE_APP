@@ -1,3 +1,4 @@
+import {csv,download} from 'c/dtoReportUtils';
 import associateDeployment from '@salesforce/apex/DTO_ExecutionController.associateDeployment';
 import deploymentCandidates from '@salesforce/apex/DTO_ExecutionController.deploymentCandidates';
 import compareCoverageIndex from '@salesforce/apex/DTO_ExecutionController.compareCoverageIndex';
@@ -22,7 +23,7 @@ import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMon
 export default class DtoConnectionPanel extends LightningElement {
     _recordId;
     @api get recordId(){return this._recordId;}
-    set recordId(value){if(this._recordId!==value){this.closeDetails();this.closeCoverage();this.closeComparison();}this._recordId=value;if(this.isConnected && value)this.refresh();}
+    set recordId(value){if(this._recordId!==value){this.closeDetails();this.closeCoverage();this.closeComparison();this.dashboardOpen=false;}this._recordId=value;if(this.isConnected && value)this.refresh();}
     options=[];selected='';busy=false;message='';failed=false;className='';
     regression=false;mode='RunSpecifiedTests';phase='Standalone';coverage=false;confirmed=false;
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
@@ -33,6 +34,7 @@ export default class DtoConnectionPanel extends LightningElement {
     coverageDiffBusy=false;coverageDiffError='';coverageDiffResult;coverageDiffGeneration=0;coverageDiffFilter='changes';coverageDiffSearch='';coverageDiffPage=0;coverageDiffLoaded=0;
     coverageDiffOptions=[{label:'Alterações',value:'changes'},{label:'Melhorou',value:'improved'},{label:'Reduziu',value:'reduced'},{label:'Adicionado',value:'added'},{label:'Ausente no Post',value:'missing'},{label:'Não comparável',value:'unknown'},{label:'Sem alteração',value:'same'},{label:'Todos',value:'all'}];
     evidenceInfo;evidenceBusy=false;evidenceError='';evidenceSelection='';evidenceGeneration=0;
+    dashboardOpen=false;reportBusy=false;reportError='';reportGeneration=0;
     snapshotInfo;managementBusy=false;managementError='';retentionDays='0';managementGeneration=0;coverageRunId;
     retentionOptions=[{label:'Indefinida',value:'0'},{label:'90 dias',value:'90'},{label:'180 dias',value:'180'},{label:'365 dias',value:'365'},{label:'730 dias',value:'730'}];
     coverageOpen=false;coverageBusy=false;coverageError='';coverageRows=[];coverageNext=null;coverageCursor=null;coverageBack=[];coverageGeneration=0;coverageAt='';
@@ -40,7 +42,7 @@ export default class DtoConnectionPanel extends LightningElement {
     detailRunId;detailRows=[];detailSummary;detailError='';detailBusy=false;detailCursor=null;detailNext=null;detailBack=[];detailGeneration=0;
     runs=[];historyError='';timer;loadingHistory=false;
     connectedCallback(){this.load();if(this.recordId)this.refresh();this.timer=setInterval(()=>{if(this.hasActive)this.refresh();if(this.archiveCollecting)this.refreshArchive();if(this.snapshotCollecting||this.archiveCollecting)this.refreshManagement();},15000);}
-    disconnectedCallback(){clearInterval(this.timer);this.nominalGeneration++;this.coverageDiffGeneration++;this.evidenceGeneration++;}
+    disconnectedCallback(){clearInterval(this.timer);this.nominalGeneration++;this.coverageDiffGeneration++;this.evidenceGeneration++;this.reportGeneration++;}
     get disabled(){return this.busy||!this.selected;}
     get localMode(){return this.mode==='RunLocalTests';}
     get singleMode(){return !this.localMode;}
@@ -220,6 +222,69 @@ export default class DtoConnectionPanel extends LightningElement {
         catch(e){if(generation===this.evidenceGeneration)this.evidenceError=e?.body?.message||'Vínculo não confirmado.';}
         finally{if(generation===this.evidenceGeneration)this.evidenceBusy=false;}
     }
+
+    get dashboardLabel(){return this.dashboardOpen?'Fechar dashboard':'Abrir dashboard';}
+    toggleDashboard(){this.dashboardOpen=!this.dashboardOpen;}
+    saveReport(name,data,mime){try{download(this.template.querySelector('a[data-report-download]'),name,data,mime);}catch(e){this.reportError='Não foi possível gerar o arquivo.';}}
+    get comparisonExportDisabled(){return !this.comparisonResult||this.comparisonBusy||this.nominalBusy||this.coverageDiffBusy||this.evidenceBusy;}
+    exportComparison(){
+        if(this.comparisonExportDisabled)return;
+        this.reportError='';
+        const data={schema:1,generatedAt:new Date().toISOString(),branchId:this.recordId,preId:this.preId,postId:this.postId,
+            summary:this.comparisonResult,indicators:this.comparisonRows,
+            methodComparison:this.nominalResult||null,coverageComparison:this.coverageDiffResult||null,
+            coverageWindow:this.captureWindowWarning,
+            deploymentEvidence:this.evidenceSaved||null,deploymentConsulted:!!this.evidenceInfo,
+            notes:'Somente comparações já calculadas estão presentes. Null significa não calculado ou não disponível, não ausência de mudanças. Cobertura agregada, não exclusiva do job; vínculo não comprova causalidade.'};
+        this.saveReport('DTO-comparacao.json',JSON.stringify(data,null,2),'application/json');
+    }
+    exportMethodDiff(){
+        if(!this.nominalResult)return;
+        this.reportError='';
+        this.saveReport('DTO-comparacao-metodos.csv',csv(['Pre execução','Post execução','Método','Pre','Post','Classificação'],
+            this.nominalResult.rows.map(r=>[this.comparisonPreName,this.comparisonPostName,r.name,r.pre,r.post,r.label])));
+    }
+    exportCoverageDiff(){
+        if(!this.coverageDiffResult)return;
+        this.reportError='';
+        this.saveReport('DTO-comparacao-cobertura.csv',csv(['Pre execução','Post execução','Componente','Tipo','Pre cobertura','Post cobertura','Pre linhas cobertas/total','Post linhas cobertas/total','Delta pp','Classificação','Pre captura início UTC','Pre captura fim UTC','Post captura início UTC','Post captura fim UTC','Aviso temporal'],
+            this.coverageDiffResult.rows.map(r=>[this.comparisonPreName,this.comparisonPostName,r.name,r.kind,r.pre,r.post,r.preLines,r.postLines,r.delta,r.label,this.preCaptureStart,this.preCaptureEnd,this.postCaptureStart,this.postCaptureEnd,this.captureWindowWarning])));
+    }
+    get canExportMethods(){return this.archiveInfo?.state==='Complete';}
+    get canExportCoverage(){return this.snapshotInfo?.state==='Complete';}
+    exportArchivedMethods(){return this.exportSnapshot(false);}
+    exportArchivedCoverage(){return this.exportSnapshot(true);}
+    async exportSnapshot(isCoverage){
+        if(this.reportBusy||!(isCoverage?this.canExportCoverage:this.canExportMethods))return;
+        const generation=++this.reportGeneration;this.reportBusy=true;this.reportError='';
+        const executionId=this.detailRunId,branchId=this.recordId,expected=Number(isCoverage?this.snapshotInfo.count:this.archiveInfo.count),label=this.detailLabel;
+        const seen=new Set(),rows=[];let cursor=null,steps=0,characters=0;
+        try{
+            if(!Number.isInteger(expected)||expected<0||expected>10000)throw new Error('Contagem do arquivo inválida.');
+            do{
+                if(++steps>200)throw new Error('Limite de páginas excedido.');
+                const result=isCoverage?await historicalCoveragePage({branchId,executionId,afterId:cursor}):await executionDetails({branchId,executionId,afterId:cursor});
+                if(generation!==this.reportGeneration)return;
+                if(result?.source!==(isCoverage?'CoverageArchive':'Archive')||!Array.isArray(result.items)||result.items.length>50)
+                    throw new Error('Snapshot indisponível ou página não verificada.');
+                for(const item of result.items){
+                    const id=item.id;if(!id||seen.has(id))throw new Error('Registro repetido no snapshot.');seen.add(id);
+                    const row=isCoverage?[label,item.name,item.kind,item.componentId,item.covered,item.uncovered,item.total,item.percent,result.capturedAt]:
+                        [label,item.namespaceName,item.className,item.methodName,item.outcome,item.message,item.stackTrace,result.startTime,result.endTime];
+                    characters+=row.reduce((n,v)=>n+String(v??'').length,0);
+                    if(characters>15000000)throw new Error('Exportação excede 15 milhões de caracteres. Consulte as páginas individuais.');
+                    rows.push(row);
+                }
+                if(rows.length>expected||result.nextCursor&&result.nextCursor===cursor)throw new Error('Contagem ou cursor inconsistente.');
+                cursor=result.nextCursor;
+            }while(cursor);
+            if(rows.length!==expected)throw new Error('Contagem final divergente; nenhum arquivo parcial foi gerado.');
+            const headers=isCoverage?['Execução','Componente','Tipo','ID Apex','Linhas cobertas','Linhas não cobertas','Total','Cobertura %','Captura UTC']:
+                ['Execução','Namespace','Classe','Método','Resultado','Mensagem','Stack Trace','Início remoto UTC','Fim remoto UTC'];
+            this.saveReport(label+(isCoverage?'-cobertura.csv':'-metodos.csv'),csv(headers,rows));
+        }catch(e){if(generation===this.reportGeneration)this.reportError=e?.body?.message||e?.message||'Exportação indisponível.';}
+        finally{if(generation===this.reportGeneration)this.reportBusy=false;}
+    }
     comparisonOptions(phase){return this.runs.filter(r=>r.ExecutionPhase__c===phase&&['Passed','Failed'].includes(r.State__c)).map(r=>({label:r.Name+' · '+r.targetName+' · '+r.scope+' · '+r.State__c,value:r.Id}));}
     get preOptions(){return this.comparisonOptions('Pre-Deployment');}
     get postOptions(){return this.comparisonOptions('Post-Deployment');}
@@ -349,6 +414,7 @@ export default class DtoConnectionPanel extends LightningElement {
         this.loadDetails(null,[]);this.refreshArchive();this.refreshManagement();
     }
     closeDetails(){
+        this.reportGeneration++;this.reportBusy=false;this.reportError='';
         if(this.coverageRunId)this.closeCoverage();
         this.managementGeneration++;this.snapshotInfo=undefined;this.managementBusy=false;this.managementError='';this.retentionDays='0';
         this.archiveInfo=undefined;this.archiveBusy=false;this.archiveError='';this.archivePoll=false;

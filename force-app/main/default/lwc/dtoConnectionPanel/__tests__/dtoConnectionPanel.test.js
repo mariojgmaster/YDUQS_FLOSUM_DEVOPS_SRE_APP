@@ -1,3 +1,4 @@
+import dashboardPage from '@salesforce/apex/DTO_ExecutionController.dashboardPage';
 import associateDeployment from '@salesforce/apex/DTO_ExecutionController.associateDeployment';
 import deploymentCandidates from '@salesforce/apex/DTO_ExecutionController.deploymentCandidates';
 import compareCoverageIndex from '@salesforce/apex/DTO_ExecutionController.compareCoverageIndex';
@@ -39,6 +40,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.compareMethodIndex',()=>({de
 jest.mock('@salesforce/apex/DTO_ExecutionController.compareCoverageIndex',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.deploymentCandidates',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.associateDeployment',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.dashboardPage',()=>({default:jest.fn()}),{virtual:true});
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
@@ -200,5 +202,30 @@ describe('DTO connectivity and runner',()=>{
   button(e,'Confirmar vínculo').click();await flush();
   expect(associateDeployment).toHaveBeenCalledWith({branchId:'branch1',preId:'pre',postId:'post',logId:'log1'});
   expect(e.shadowRoot.textContent).toContain('Vínculo registrado');expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('opens dashboard on demand without triggering Apex tests',async()=>{
+  regressionAvailable.mockResolvedValue(true);
+  dashboardPage.mockResolvedValue({items:[],nextCursor:null,scanned:0,asOf:'2026-01-20T00:00:00Z',fromTime:'2025-12-21T00:00:00Z'});
+  const e=mount();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard')).toBeNull();
+  button(e,'Abrir dashboard').click();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard').recordId).toBe('branch1');
+  button(e,'Fechar dashboard').click();await flush();
+  expect(e.shadowRoot.querySelector('c-dto-dashboard')).toBeNull();
+  expect(startExecution).not.toHaveBeenCalled();expect(startTest).not.toHaveBeenCalled();
+ });
+ it('exports a selected comparison without starting remote tests',async()=>{
+  const e=await compared(2,2);
+  const oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL;
+  URL.createObjectURL=jest.fn(()=> 'blob:fixture');URL.revokeObjectURL=jest.fn();
+  const timer=jest.spyOn(global,'setTimeout').mockImplementation(()=>0);
+  const anchor=e.shadowRoot.querySelector('a[data-report-download]');
+  const click=jest.spyOn(anchor,'click').mockImplementation(()=>{});
+  try{
+   button(e,'Exportar comparação JSON').click();await flush();
+   expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/json');
+   expect(anchor.download).toBe('DTO-comparacao.json');expect(click).toHaveBeenCalledTimes(1);
+   expect(startExecution).not.toHaveBeenCalled();
+  }finally{timer.mockRestore();URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;}
  });
 });

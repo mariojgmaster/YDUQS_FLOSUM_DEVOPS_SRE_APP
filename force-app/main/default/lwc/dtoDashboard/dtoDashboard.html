@@ -1,0 +1,40 @@
+<template>
+    <section class="slds-box slds-var-m-top_medium" aria-label="Dashboard DevOps Test Orchestrator">
+        <h3 class="slds-text-heading_medium">Dashboard de testes</h3>
+        <p class="slds-text-body_small">Execuções do operador em Branches acessíveis. Indicadores DTO, não métricas DORA.</p>
+        <div class="slds-grid slds-wrap slds-gutters_x-small">
+            <div class="slds-col slds-size_1-of-1 slds-large-size_1-of-2"><lightning-combobox label="Visão" value={scope} options={scopeOptions} onchange={changeScope} disabled={busy}></lightning-combobox></div>
+            <div class="slds-col slds-size_1-of-1 slds-large-size_1-of-2"><lightning-combobox label="Período" value={days} options={periodOptions} onchange={changeDays} disabled={busy}></lightning-combobox></div>
+        </div>
+        <lightning-button label="Atualizar dashboard" onclick={load} disabled={busy} class="slds-var-m-top_small"></lightning-button>
+        <template lwc:if={busy}><p role="status" aria-live="polite">Consultando histórico: {scanned} registros examinados.</p><lightning-spinner alternative-text="Consultando indicadores" size="small"></lightning-spinner></template>
+        <template lwc:if={error}><p class="slds-text-color_error" role="alert">{error}</p></template>
+        <template lwc:if={ready}>
+            <p class="slds-text-body_small">Período por solicitação (UTC): {fromTime} — {asOf}. Estados podem mudar durante a leitura; atualize para reconciliar.</p>
+            <div class="slds-grid slds-wrap slds-gutters_x-small">
+                <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Target" value={target} options={targets} data-filter="target" onchange={changeFilter}></lightning-combobox></div>
+                <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Fase" value={phase} options={phaseOptions} data-filter="phase" onchange={changeFilter}></lightning-combobox></div>
+                <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Estado" value={state} options={states} data-filter="state" onchange={changeFilter}></lightning-combobox></div>
+                <div class="slds-col slds-size_1-of-2"><lightning-combobox label="Escopo" value={level} options={levelOptions} data-filter="level" onchange={changeFilter}></lightning-combobox></div>
+            </div>
+            <lightning-input type="search" label="Buscar execução, Branch, target ou classe" value={search} onchange={changeSearch}></lightning-input>
+            <lightning-button label="Limpar filtros" onclick={clearFilters}></lightning-button>
+            <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_medium">
+                <template for:each={cards} for:item="card"><div key={card.label} class="slds-col slds-size_1-of-2 slds-large-size_1-of-3 slds-var-p-bottom_x-small"><div class="slds-box slds-theme_shade"><p class="slds-text-body_small">{card.label}</p><p class="slds-text-heading_medium">{card.value}</p></div></div></template>
+            </div>
+            <p class="slds-text-body_small">Aprovação = Passed / (Passed + Failed), com contagens confirmadas. Tempo da solicitação à conclusão local, amostra: {durationSample}. Não equivale ao tempo Apex remoto. Coleta solicitada não significa cobertura obtida.</p>
+            <h4 class="slds-text-title_bold slds-var-m-top_medium">Tendência por dia UTC (até 30 dias com atividade)</h4>
+            <template for:each={trend} for:item="day"><div key={day.day} class="slds-var-m-vertical_x-small"><p>{day.day} · {day.total} execuções · {day.passed} aprovadas · {day.failed} reprovadas</p><div class="trend-track"><div class="trend-bar" style={day.barStyle}></div></div></div></template>
+            <h4 class="slds-text-title_bold slds-var-m-top_medium">Indicadores por target</h4>
+            <div class="slds-scrollable_x"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Target</th><th scope="col">Execuções</th><th scope="col">Aprovadas</th><th scope="col">Reprovadas</th><th scope="col">Taxa</th><th scope="col">Tempo médio local</th><th scope="col">Deploys vinculados</th></tr></thead><tbody><template for:each={targetBreakdown} for:item="t"><tr key={t.key}><th scope="row">{t.name}</th><td>{t.total}</td><td>{t.passed}</td><td>{t.failed}</td><td>{t.rate}</td><td>{t.average}</td><td>{t.linked}</td></tr></template></tbody></table></div>
+            <h4 class="slds-text-title_bold slds-var-m-top_medium">Histórico filtrado</h4>
+            <div class="slds-scrollable_x"><table class="slds-table slds-table_bordered slds-table_cell-buffer">
+                <thead><tr><th scope="col">Execução</th><th scope="col">Branch</th><th scope="col">Target</th><th scope="col">Fase</th><th scope="col">Estado</th><th scope="col">Métodos</th><th scope="col">Falhas</th><th scope="col">Tempo local</th><th scope="col">Deploy</th></tr></thead>
+                <tbody><template for:each={visibleRows} for:item="r"><tr key={r.id}><th scope="row"><a href={r.runUrl} target="_blank" rel="noopener">{r.name}</a><p>{r.createdAt}</p></th><td><a href={r.branchUrl} target="_blank" rel="noopener">{r.branchName}</a></td><td>{r.targetName}</td><td>{r.phase}</td><td>{r.state}<p>{r.confirmationLabel}</p></td><td>{r.methodsLabel}</td><td>{r.failedLabel}</td><td>{r.duration}</td><td>{r.evidenceLabel}</td></tr></template></tbody>
+            </table></div>
+            <p>{pageLabel}</p><lightning-button label="Página anterior do dashboard" onclick={previous} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima página do dashboard" onclick={next} disabled={nextDisabled}></lightning-button>
+            <div class="slds-var-m-top_small"><lightning-button label="Exportar histórico CSV" onclick={exportHistory} disabled={exportDisabled}></lightning-button><lightning-button label="Exportar indicadores JSON" onclick={exportIndicators} disabled={exportDisabled}></lightning-button></div>
+        </template>
+        <a data-download="true" hidden aria-hidden="true" tabindex="-1"></a>
+    </section>
+</template>

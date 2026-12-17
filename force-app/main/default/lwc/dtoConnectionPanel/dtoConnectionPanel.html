@@ -21,6 +21,11 @@
             </div>
             <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>
             <template lwc:if={message}><p class={messageClass} role="status" aria-live="polite">{message}</p></template>
+            <template lwc:if={regression}>
+                <lightning-button label={dashboardLabel} onclick={toggleDashboard} class="slds-var-m-top_medium"></lightning-button>
+                <template lwc:if={dashboardOpen}><c-dto-dashboard record-id={recordId}></c-dto-dashboard></template>
+            </template>
+            <template lwc:if={reportError}><p class="slds-text-color_error" role="alert">{reportError}</p></template>
             <template lwc:if={coverageOpen}>
                 <section class="slds-box slds-var-m-top_medium" aria-label="Cobertura atual do target">
                     <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
@@ -73,6 +78,8 @@
                         <template lwc:if={comparisonBusy}><lightning-spinner alternative-text="Comparando" size="small"></lightning-spinner></template>
                         <template lwc:if={comparisonError}><p class="slds-text-color_error" role="alert">{comparisonError}</p></template>
                         <template lwc:if={comparisonResult}>
+                            <lightning-button label="Exportar comparação JSON" onclick={exportComparison} disabled={comparisonExportDisabled}></lightning-button>
+                            <p class="slds-text-body_small">JSON inclui as comparações e o vínculo já consultados; calcule os detalhes antes de exportar.</p>
                             <div class="slds-scrollable_x slds-var-m-top_small">
                                 <table class="slds-table slds-table_bordered slds-table_cell-buffer">
                                     <thead><tr><th scope="col">Indicador</th><th scope="col">Pre · {comparisonPreName}</th><th scope="col">Post · {comparisonPostName}</th><th scope="col">Δ Post − Pre</th></tr></thead>
@@ -106,6 +113,7 @@
                                 <template lwc:if={coverageDiffBusy}><p>Lendo cobertura: {coverageDiffLoaded} componentes</p></template>
                                 <template lwc:if={coverageDiffError}><p class="slds-text-color_error" role="alert">{coverageDiffError}</p></template>
                                 <template lwc:if={coverageDiffResult}>
+                                    <lightning-button label="Exportar comparação de cobertura CSV" onclick={exportCoverageDiff}></lightning-button>
                                     <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
                                         <template for:each={coverageDiffCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2"><p>{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
                                     </div>
@@ -127,6 +135,7 @@
                                 <template lwc:if={nominalBusy}><lightning-progress-bar value={nominalProgress}></lightning-progress-bar><p>Lendo snapshots: {nominalLoaded} métodos</p></template>
                                 <template lwc:if={nominalError}><p class="slds-text-color_error" role="alert">{nominalError}</p></template>
                                 <template lwc:if={nominalResult}>
+                                    <lightning-button label="Exportar comparação de métodos CSV" onclick={exportMethodDiff}></lightning-button>
                                     <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
                                         <template for:each={nominalCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2 slds-var-p-vertical_x-small"><p class="slds-text-body_small">{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
                                     </div>
@@ -175,6 +184,7 @@
                     <template lwc:if={archiveInfo}>
                         <div class="slds-box slds-theme_shade slds-var-m-vertical_small">
                             <p>{archiveText}</p><p class="slds-text-body_small">{archiveInfo.message}</p>
+                            <template lwc:if={canExportMethods}><lightning-button label="Exportar métodos arquivados CSV" onclick={exportArchivedMethods} disabled={reportBusy}></lightning-button></template>
                             <template lwc:if={canArchive}><lightning-button label={archiveLabel} onclick={requestArchive} disabled={archiveDisabled}></lightning-button></template>
                         </div>
                     </template>
@@ -186,7 +196,7 @@
                             <template lwc:if={snapshotInfo.firstCapturedAt}><p>Início: <lightning-formatted-date-time value={snapshotInfo.firstCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
                             <template lwc:if={snapshotInfo.lastCapturedAt}><p>Fim: <lightning-formatted-date-time value={snapshotInfo.lastCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
                             <template lwc:if={canCapture}><lightning-button label={captureLabel} onclick={requestCoverageSnapshot} disabled={managementBusy}></lightning-button></template>
-                            <template lwc:if={canReadHistorical}><lightning-button label="Ver cobertura histórica" onclick={openHistoricalCoverage}></lightning-button></template>
+                            <template lwc:if={canReadHistorical}><lightning-button label="Ver cobertura histórica" onclick={openHistoricalCoverage}></lightning-button><lightning-button label="Exportar cobertura arquivada CSV" onclick={exportArchivedCoverage} disabled={reportBusy}></lightning-button></template>
                             <div class="slds-border_top slds-var-m-top_small slds-var-p-top_small">
                                 <h4 class="slds-text-title_bold">Armazenamento e retenção</h4>
                                 <p>{storageText}</p>
@@ -199,6 +209,7 @@
                             </div>
                         </div>
                     </template>
+                    <template lwc:if={reportBusy}><p role="status">Preparando exportação integral do snapshot...</p></template>
                     <template lwc:if={managementError}><p class="slds-text-color_error" role="alert">{managementError}</p><lightning-button label="Atualizar gestão" onclick={refreshManagement}></lightning-button></template>
                     <template lwc:if={archiveError}><p class="slds-text-color_error" role="alert">{archiveError}</p></template>
                     <template lwc:if={detailBusy}><lightning-spinner alternative-text="Carregando resultados" size="small"></lightning-spinner></template>
@@ -227,6 +238,7 @@
                     <lightning-button label="Próxima" onclick={nextDetails} disabled={nextDisabled} class="slds-var-m-left_x-small"></lightning-button>
                 </section>
             </template>
+            <a data-report-download="true" hidden aria-hidden="true" tabindex="-1"></a>
         </div>
     </lightning-card>
 </template>
