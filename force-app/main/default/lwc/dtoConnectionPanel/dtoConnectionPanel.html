@@ -12,7 +12,7 @@
                     <lightning-combobox label="Fase da execução" value={phase} options={phases} onchange={changePhase} disabled={busy}></lightning-combobox>
                     <lightning-input type="checkbox" label="Solicitar coleta de Code Coverage" checked={coverage} onchange={changeCoverage} disabled={busy}></lightning-input>
                 </template>
-                <template lwc:else><p class="slds-text-body_small">Para regressão completa, solicite o Permission Set DTO Test Regression. O diagnóstico individual continua disponível.</p></template>
+                <template lwc:else><p class="slds-text-body_small">Para regressão completa, solicite o Permission Set DTO Test Admin. O diagnóstico individual continua disponível.</p></template>
                 <template lwc:if={singleMode}><lightning-input label="Classe de teste Apex" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={busy}></lightning-input></template>
                 <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><p>Executa todos os testes Apex locais, exceto managed packages instalados. Pode consumir capacidade e tempo do target.</p><lightning-input type="checkbox" label="Confirmo a execução completa no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={busy}></lightning-input></div></template>
                 <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Produção corporativa bloqueada. A cobertura, se solicitada, é coletada no target; ainda não exibimos seu relatório.</p>
@@ -37,12 +37,46 @@
                             <p class="slds-text-body_small">Métodos: {run.progress} · Falhas: {run.failures}</p>
                             <p class="slds-text-body_small">Job: {run.RemoteJobId__c}</p>
                             <p class="slds-text-body_small">{run.Message__c}</p>
+                            <template lwc:if={run.canDetails}><lightning-button label="Ver resultados" data-id={run.Id} onclick={openDetails}></lightning-button></template>
                             <template lwc:if={run.canResume}><lightning-button label="Retomar monitoramento" data-id={run.Id} onclick={resume} disabled={busy}></lightning-button></template>
                         </article>
                     </template>
                 </template>
                 <template lwc:else><p class="slds-text-color_weak slds-var-m-top_small">Nenhuma execução registrada.</p></template>
             </section>
+            <template lwc:if={hasDetails}>
+                <section class="slds-box slds-var-m-top_medium" aria-label="Detalhes da execução">
+                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
+                        <h3 class="slds-text-heading_small">Resultados · {detailLabel}</h3>
+                        <lightning-button-icon icon-name="utility:close" alternative-text="Fechar detalhes" onclick={closeDetails}></lightning-button-icon>
+                    </div>
+                    <p class="slds-text-body_small">Consulta ao histórico remoto. Os dados ainda não são arquivados na org central.</p>
+                    <template lwc:if={detailBusy}><lightning-spinner alternative-text="Carregando resultados" size="small"></lightning-spinner></template>
+                    <template lwc:if={detailError}><p class="slds-text-color_error" role="alert">{detailError}</p></template>
+                    <template lwc:if={detailSummary}>
+                        <p>Tempo remoto: {remoteDuration}</p>
+                        <p>Classes: {detailClasses} · Métodos no resumo: {remoteDetailMethods} · Histórico local: {expectedDetailMethods}</p>
+                        <p class="slds-text-body_small">Página {detailPage} · até 50 métodos (sem métodos de setup)</p>
+                    </template>
+                    <template lwc:if={hasDetailRows}>
+                        <template for:each={detailRows} for:item="method">
+                            <article key={method.id} class="slds-border_top slds-var-p-vertical_small slds-hyphenate">
+                                <p class="slds-text-title_bold">{method.qualifiedClass}.{method.methodName}</p>
+                                <p>{method.outcomeLabel}</p>
+                                <template lwc:if={method.hasFailure}>
+                                    <details><summary>Mensagem e Stack Trace</summary>
+                                        <p class="slds-text-color_error">{method.message}</p>
+                                        <pre class="dto-stack">{method.stackTrace}</pre>
+                                    </details>
+                                </template>
+                            </article>
+                        </template>
+                    </template>
+                    <template lwc:else><p>Nenhum método disponível nesta página.</p></template>
+                    <lightning-button label="Anterior" onclick={previousDetails} disabled={previousDisabled}></lightning-button>
+                    <lightning-button label="Próxima" onclick={nextDetails} disabled={nextDisabled} class="slds-var-m-left_x-small"></lightning-button>
+                </section>
+            </template>
         </div>
     </lightning-card>
 </template>

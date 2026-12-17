@@ -501,6 +501,21 @@
       "test_level": "NoTestRun",
       "tests": [],
       "sensitive_change_reviewed": true
+    },
+    "dto-alpha32a": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha32a.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest"
+      ]
     }
   }
 }
