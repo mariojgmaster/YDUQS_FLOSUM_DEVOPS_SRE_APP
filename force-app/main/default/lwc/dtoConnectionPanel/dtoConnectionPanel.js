@@ -138,7 +138,7 @@ export default class DtoConnectionPanel extends LightningElement {
             const result=await archiveStatus({branchId:branch,executionId:id});
             if(this.detailRunId!==id||this.recordId!==branch)return;
             this.archiveInfo=result;
-            if(result?.state==='Complete'&&previous==='Collecting')await this.loadDetails(null,[]);
+            if(result?.state==='Complete'&&(previous==='Collecting'||this.detailSummary?.source==='Remote')&&!this.detailBusy)await this.loadDetails(null,[]);
         }catch(e){if(this.detailRunId===id)this.archiveError=e?.body?.message||'Status do arquivo indisponível.';}
         finally{if(this.detailRunId===id)this.archivePoll=false;}
     }

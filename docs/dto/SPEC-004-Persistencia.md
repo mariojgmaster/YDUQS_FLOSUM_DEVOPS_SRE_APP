@@ -14,3 +14,6 @@ Implementar arquivo sob demanda em Files privados por página, vinculado logicam
 
 ## Alpha.3.2c
 Cobertura agregada atual consultada separadamente do snapshot do job, sem persistir nem atribuir dados de ApexCodeCoverageAggregate à execução histórica. Páginas de 50 registros, timestamp da consulta, percentual por componente, N/A para denominador zero e ausência de registro não equivale a zero. Captura de cobertura para comparação pre/post fica para incremento futuro.
+
+## Alpha.3.3a
+Arquivamento automático dos métodos após confirmação terminal, reutilizando DTO_ResultArchive e seu manifesto. Elegibilidade: Branch, Job ID, contagem positiva e estado terminal. Isolar falhas de kickoff com savepoint após gravação do resultado; respeitar capacidade e profundidade da fila. Manter retomada manual e não repetir POST. Sem retroprocessamento, expurgo ou snapshots de cobertura ainda.

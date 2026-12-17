@@ -151,4 +151,44 @@ private class DTO_TestRunnerTest {
         System.assertEquals(false,DTO_TestRunner.advance(run));
         System.assertEquals('OperationalError',run.State__c);
     }
+    @IsTest static void automaticArchiveRequiresConfirmedTerminalExecution(){
+        Id branchContext=UserInfo.getUserId();
+        for(String state:new List<String>{'Passed','Failed','Aborted','CompletedUnverified'})
+            System.assert(DTO_TestRunner.autoArchiveEligible(state,JOB,2,branchContext));
+        for(String state:new List<String>{'Requested','Queued','Running','MonitoringPaused','UnknownSubmission','OperationalError'})
+            System.assertEquals(false,DTO_TestRunner.autoArchiveEligible(state,JOB,2,branchContext));
+        System.assertEquals(false,DTO_TestRunner.autoArchiveEligible('Passed',JOB,2,null));
+        System.assertEquals(false,DTO_TestRunner.autoArchiveEligible('Passed','invalid',2,branchContext));
+        System.assertEquals(false,DTO_TestRunner.autoArchiveEligible('Passed',JOB,null,branchContext));
+        System.assertEquals(false,DTO_TestRunner.autoArchiveEligible('Passed',JOB,0,branchContext));
+    }
+    @IsTest static void archiveKickoffDoesNotAlterTerminalTestOutcome(){
+        DTO_TestExecution__c run=sample('Passed');
+        run.ActiveKey__c=null;run.MethodsCompleted__c=2;run.CompletedAt__c=System.now();
+        insert as system run;
+        Test.startTest();
+        System.assert(DTO_TestRunner.tryEnqueueArchive(run.Id));
+        DTO_TestExecution__c pending=[SELECT State__c,MethodsCompleted__c,SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+        System.assertEquals('Passed',pending.State__c);
+        System.assertEquals('Collecting',DTO_ResultArchive.status(pending).get('state'));
+        Test.stopTest();
+        DTO_TestExecution__c saved=[SELECT State__c,MethodsCompleted__c,SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+        // Missing Branch is intentionally rejected by the real archive worker.
+        System.assertEquals('Paused',DTO_ResultArchive.status(saved).get('state'));
+        System.assertEquals('Passed',saved.State__c);
+        System.assertEquals(2,saved.MethodsCompleted__c);
+    }
+    @IsTest static void archiveSetupFailureDoesNotRollbackPriorResult(){
+        DTO_TestExecution__c run=sample('Passed');
+        run.ActiveKey__c=null;run.MethodsCompleted__c=2;run.CompletedAt__c=System.now();
+        run.SnapshotManifest__c='invalid json';
+        insert as system run;
+        Test.startTest();
+        System.assertEquals(false,DTO_TestRunner.tryEnqueueArchive(run.Id));
+        Test.stopTest();
+        DTO_TestExecution__c saved=[SELECT State__c,MethodsCompleted__c,SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+        System.assertEquals('Passed',saved.State__c);
+        System.assertEquals(2,saved.MethodsCompleted__c);
+        System.assertEquals('invalid json',saved.SnapshotManifest__c);
+    }
 }

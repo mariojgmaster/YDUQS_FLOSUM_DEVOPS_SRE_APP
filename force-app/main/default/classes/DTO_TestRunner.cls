@@ -8,7 +8,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
     public void execute(QueueableContext context) {
         Id actor = UserInfo.getUserId();
         List<DTO_TestExecution__c> rows = [
-            SELECT Id, Target__c, ClassName__c, TestLevel__c, CollectCoverage__c, State__c, OrgIdSnapshot__c,
+            SELECT Id, Branch__c, Target__c, ClassName__c, TestLevel__c, CollectCoverage__c, State__c, OrgIdSnapshot__c,
                 CredentialSnapshot__c, ActiveKey__c, RemoteJobId__c, RunResultId__c,
                 MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c,
                 PollCount__c, Message__c, CompletedAt__c
@@ -36,6 +36,10 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
             else again = monitorError(run);
         }
         update as system run;
+        // Terminal test state has already been persisted. Archive failure cannot change it.
+        if (!again && autoArchiveEligible(run.State__c,run.RemoteJobId__c,run.MethodsCompleted__c,run.Branch__c)) {
+            tryEnqueueArchive(run.Id);
+        }
         if (again && !Test.isRunningTest()) {
             try {
                 System.enqueueJob(new DTO_TestRunner(run.Id), pollDelay(run));
@@ -47,6 +51,24 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         }
     }
 
+    @TestVisible private static Boolean autoArchiveEligible(String state,String remoteJob,Decimal methods,Id branchId) {
+        Set<String> terminalStates=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
+        return terminalStates.contains(state) && branchId!=null && validJob(remoteJob) && methods!=null && methods>0;
+    }
+    @TestVisible private static Boolean tryEnqueueArchive(Id runId) {
+        if (Limits.getQueueableJobs()>=Limits.getLimitQueueableJobs()) return false;
+        if (System.isQueueable() && AsyncInfo.hasMaxStackDepth() &&
+            AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth()) return false;
+        Savepoint sp=Database.setSavepoint();
+        try {
+            Map<String,Object> result=DTO_ResultArchive.begin(runId);
+            return result.get('state')=='Collecting'||result.get('state')=='Complete';
+        } catch(Exception e) {
+            // Roll back only archive setup, never the preceding terminal execution update.
+            Database.rollback(sp);
+            return false;
+        }
+    }
     public static Boolean isActive(String state) {
         return state == 'Requested' || state == 'Queued' || state == 'Running';
     }
