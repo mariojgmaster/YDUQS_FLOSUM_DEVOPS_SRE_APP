@@ -27,6 +27,7 @@ export default class DtoOverview extends NavigationMixin(LightningElement){
             const value=s['c__'+field];if(typeof value==='string'&&value.length<=255)this[field]=value;
         }
         this.page=0;
+        if(['asc','desc'].includes(s.c__sort))this.sort=s.c__sort;
         if(this.periodOptions.some(o=>o.value===days)&&days!==this.days){this.days=days;if(this.isConnected)this.load();}
     }
     connectedCallback(){if(this.allowed)this.load();}
@@ -113,7 +114,7 @@ export default class DtoOverview extends NavigationMixin(LightningElement){
         this[NavigationMixin.Navigate]({type:'standard__navItemPage',attributes:{apiName:'DTO_Executions'},state});
     }
     openExecution(event){
-        this[NavigationMixin.Navigate]({type:'standard__component',attributes:{componentName:'c__dtoExecutionWorkspace'},state:{c__branchId:event.currentTarget.dataset.branch,c__executionId:event.currentTarget.dataset.id}});
+        this[NavigationMixin.Navigate]({type:'standard__component',attributes:{componentName:'c__dtoExecutionWorkspace'},state:{c__branchId:event.currentTarget.dataset.branch,c__executionId:event.currentTarget.dataset.id,c__days:this.days,c__target:this.target,c__branch:this.branch,c__requester:this.requester,c__phase:this.phase,c__state:this.state,c__level:this.level,c__search:this.search,c__sort:this.sort}});
     }
     openBranch(event){
         this[NavigationMixin.Navigate]({type:'standard__recordPage',attributes:{recordId:event.currentTarget.dataset.id,objectApiName:'Flosum__Branch__c',actionName:'view'}});

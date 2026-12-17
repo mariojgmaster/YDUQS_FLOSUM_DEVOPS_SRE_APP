@@ -441,10 +441,33 @@ private class DTO_ExecutionControllerTest {
             System.assertEquals('Passed',payload.get('state'));
             System.assertEquals('NotArchived',payload.get('methodState'));
             System.assertEquals('NotArchived',payload.get('coverageState'));
+            Map<String,Object> detail=DTO_ExecutionController.appDetailSummary(branch,run.Id);
+            System.assertEquals(run.Id,detail.get('id'));
+            System.assertNotEquals(null,detail.get('branchName'));
+            System.assertEquals(false,detail.containsKey('CredentialSnapshot__c'));
+            try{DTO_ExecutionController.appMethodIndex(branch,run.Id,0);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('integridade'));}
+            try{DTO_ExecutionController.appCoverageIndex(branch,run.Id,0);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('integridade'));}
+            try{DTO_ExecutionController.appMethodDetail(branch,run.Id,null,'fixture1');System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('integridade'));}
+            try{DTO_ExecutionController.appDetailSummary(other,run.Id);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Execução'));}
+            System.assertEquals(false,DTO_ExecutionController.branchLiveProgress(branch,run.Id).get('available'));
+            run.MethodsCompleted__c=1;run.MethodsEnqueued__c=1;update as system run;
+            archiveFixture(run,'Pass');
+            Map<String,Object> index=DTO_ExecutionController.appMethodIndex(branch,run.Id,0);
+            List<Map<String,Object>> indexed=(List<Map<String,Object>>)index.get('items');
+            System.assertEquals('fixture1',indexed[0].get('id'));
+            System.assertEquals(null,indexed[0].get('pageCursor'));
+            System.assertEquals(false,indexed[0].containsKey('stackTrace'));
+            System.assertEquals('fixture1',DTO_ExecutionController.appMethodDetail(branch,run.Id,null,'fixture1').get('id'));
+            try{DTO_ExecutionController.appMethodDetail(branch,run.Id,null,'wrong');System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Método'));}
+            System.assertEquals(3000L,DTO_ExecutionController.appDetailSummary(branch,run.Id).get('remoteDurationMs'));
             System.assertEquals(false,payload.containsKey('SnapshotManifest__c'));
             System.assertEquals(false,payload.containsKey('CredentialSnapshot__c'));
             System.assertNotEquals(null,DTO_ExecutionController.branchPanelState(branch,null));
-            System.assertEquals(false,DTO_ExecutionController.branchLiveProgress(branch,run.Id).get('available'));
             try {DTO_ExecutionController.branchLiveProgress(other,run.Id);System.assert(false);}
             catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Execução'));}
             try {DTO_ExecutionController.branchPanelState(other,run.Id);System.assert(false);}

@@ -18,7 +18,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.startExecution',()=>({defaul
 jest.mock('@salesforce/apex/DTO_ExecutionController.resumeMonitoring',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('lightning/navigation',()=>{
     const GenerateUrl=Symbol('GenerateUrl');
-    const mixin=Base=>class extends Base{[GenerateUrl](page){return Promise.resolve('/lightning/cmp/'+page.attributes.componentName);}};
+    const mixin=Base=>class extends Base{[GenerateUrl](page){return Promise.resolve('/lightning/cmp/'+(page.attributes.pageRef?.attributes.componentName||page.attributes.pageRef?.attributes.apiName||page.attributes.componentName));}};
     mixin.GenerateUrl=GenerateUrl;return {NavigationMixin:mixin};
 },{virtual:true});
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
