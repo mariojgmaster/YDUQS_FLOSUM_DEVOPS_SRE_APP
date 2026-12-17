@@ -1,0 +1,5 @@
+<template>
+    <template lwc:if={loading}><lightning-spinner alternative-text="Verificando acesso" size="small"></lightning-spinner></template>
+    <template lwc:if={error}><div class="slds-box slds-theme_default" role="alert">{error}</div></template>
+    <template lwc:if={ready}><c-dto-legacy-workspace record-id={branchId} history-only requested-execution-id={executionId}></c-dto-legacy-workspace></template>
+</template>

@@ -694,6 +694,23 @@
         "DTO_AccessPolicyTest",
         "DTO_SnapshotPageStoreTest"
       ]
+    },
+    "dto-040-i2-branch": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i2-branch.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ExecutionControllerTest",
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_AccessPolicyTest",
+        "DTO_SnapshotPageStoreTest"
+      ]
     }
   }
 }
