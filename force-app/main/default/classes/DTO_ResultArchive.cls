@@ -168,10 +168,10 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             refs.isEmpty()||refs.size()>MAX_PAGES)
             throw new ArchiveException('Snapshot incompleto.');
         if(offset==null||offset<0||offset>=refs.size())throw new ArchiveException('Página inválida.');
-        Integer end=Math.min(offset+4,refs.size());
+        Integer endIndex=Math.min(offset+4,refs.size());
         Set<Id> ids=new Set<Id>();
-        for(Integer i=offset;i<end;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
-        if(ids.size()!=end-offset)throw new ArchiveException('Versões duplicadas.');
+        for(Integer i=offset;i<endIndex;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
+        if(ids.size()!=endIndex-offset)throw new ArchiveException('Versões duplicadas.');
         Id actor=UserInfo.getUserId();
         Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>([
             SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE
@@ -179,7 +179,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         List<Map<String,Object>> items=new List<Map<String,Object>>();
         Integer loadedBytes=0;
         Integer next=offset;
-        for(Integer i=offset;i<end;i++){
+        for(Integer i=offset;i<endIndex;i++){
             Map<String,Object> ref=(Map<String,Object>)refs[i];
             Id version=Id.valueOf((String)ref.get('version'));
             if(!sizes.containsKey(version)||sizes.get(version).ContentSize==null)
