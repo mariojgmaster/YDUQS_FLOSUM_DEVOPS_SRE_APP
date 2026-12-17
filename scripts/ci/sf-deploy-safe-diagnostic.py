@@ -226,6 +226,10 @@ def detailed_report(payload, cli_exit, phase, allowed_names, method_root=None):
     tests = details.get("runTestResult") if isinstance(details.get("runTestResult"), dict) else {}
     warnings = _items(tests.get("codeCoverageWarnings"))
     report["coverage_warning_count"] = len(warnings)
+    report["coverage_warnings"] = [
+        {"reviewed_component": item.get("name") if isinstance(item.get("name"), str) and item.get("name") in allowed_names else "<unlisted>"}
+        for item in warnings
+    ]
     kinds = [
         ("component", _items(details.get("componentFailures"))),
         ("apex_test", _items(tests.get("failures"))),

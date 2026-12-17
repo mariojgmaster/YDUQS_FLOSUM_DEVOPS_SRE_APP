@@ -76,31 +76,36 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         m.put('state',nextState);m.put('message',message);m.put('lease',null);m.put('job',null);
     }
     public void execute(QueueableContext context){
-        Savepoint sp;
         try{
             DTO_TestExecution__c run=DTO_ExecutionController.getDetailRun(branchId,executionId);
             Map<String,Object> m=parseManifest(run.CoverageManifest__c);
             if(!owns(m,lease))return;
             String cursor=(String)m.get('cursor');
             Map<String,Object> page=DTO_ExecutionController.remoteCoverageForArchive(run,cursor);
-            DTO_TestExecution__c current=owned(executionId);
-            m=parseManifest(current.CoverageManifest__c);
-            if(!owns(m,lease)||!same((String)m.get('cursor'),cursor))return;
-            sp=Database.setSavepoint();
-            append(current,m,page,cursor);
-            if(state(m)=='Collecting'){
-                if(Test.isRunningTest()||!canQueue())stop(m,'Paused','Captura pausada. Retome para concluir.');
-                else enqueue(current,m);
-            }
-            save(current,m);
+            persistPage(executionId,lease,cursor,page);
         }catch(Exception e){
-            if(sp!=null)Database.rollback(sp);
             try{
                 DTO_TestExecution__c current=owned(executionId);
                 Map<String,Object> m=parseManifest(current.CoverageManifest__c);
                 if(owns(m,lease)){stop(m,'Paused','Captura interrompida. Confira o target e retome; nenhum teste será repetido.');save(current,m);}
             }catch(Exception ignored){throw new SnapshotException('Não foi possível registrar a pausa.');}
         }
+    }
+    // The worker retrieves the remote page before locking and writing. The
+    // same transactional persistence path can be verified without Flosum DML.
+    @TestVisible private static Boolean persistPage(Id executionId,String token,String cursor,Map<String,Object> page){
+        DTO_TestExecution__c current=owned(executionId);
+        Map<String,Object> m=parseManifest(current.CoverageManifest__c);
+        if(!owns(m,token)||!same((String)m.get('cursor'),cursor))return false;
+        Savepoint sp=Database.setSavepoint();
+        try{
+            append(current,m,page,cursor);
+            if(state(m)=='Collecting'){
+                if(Test.isRunningTest()||!canQueue())stop(m,'Paused','Captura pausada. Retome para concluir.');
+                else enqueue(current,m);
+            }
+            save(current,m);return true;
+        }catch(Exception e){Database.rollback(sp);throw e;}
     }
     @TestVisible private static void append(DTO_TestExecution__c run,Map<String,Object> m,Map<String,Object> page,String cursor){
         if(state(m)!='Collecting'||!same((String)m.get('cursor'),cursor)||pages(m).size()>=MAX_PAGES||
