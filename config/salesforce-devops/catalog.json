@@ -667,6 +667,20 @@
       "tests": [
         "DTO_AccessSpikeTest"
       ]
+    },
+    "dto-040-i1b-storage": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i1b-storage.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomField",
+        "CustomObject"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_SnapshotPageStoreTest"
+      ]
     }
   }
 }
