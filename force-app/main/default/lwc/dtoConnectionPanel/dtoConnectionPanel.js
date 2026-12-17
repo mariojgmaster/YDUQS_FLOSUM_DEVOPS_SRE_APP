@@ -1,6 +1,8 @@
 import { LightningElement, api } from 'lwc';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import archiveStatus from '@salesforce/apex/DTO_ExecutionController.archiveStatus';
+import archiveExecution from '@salesforce/apex/DTO_ExecutionController.archiveExecution';
 import executionDetails from '@salesforce/apex/DTO_ExecutionController.executionDetails';
 import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
 import regressionAvailable from '@salesforce/apex/DTO_ExecutionController.regressionAvailable';
@@ -15,9 +17,10 @@ export default class DtoConnectionPanel extends LightningElement {
     regression=false;mode='RunSpecifiedTests';phase='Standalone';coverage=false;confirmed=false;
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     phases=[{label:'Standalone — diagnóstico',value:'Standalone'},{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'}];
+    archiveInfo;archiveBusy=false;archiveError='';archivePoll=false;
     detailRunId;detailRows=[];detailSummary;detailError='';detailBusy=false;detailCursor=null;detailNext=null;detailBack=[];detailGeneration=0;
     runs=[];historyError='';timer;loadingHistory=false;
-    connectedCallback(){this.load();if(this.recordId)this.refresh();this.timer=setInterval(()=>{if(this.hasActive)this.refresh();},15000);}
+    connectedCallback(){this.load();if(this.recordId)this.refresh();this.timer=setInterval(()=>{if(this.hasActive)this.refresh();if(this.archiveCollecting)this.refreshArchive();},15000);}
     disconnectedCallback(){clearInterval(this.timer);}
     get disabled(){return this.busy||!this.selected;}
     get localMode(){return this.mode==='RunLocalTests';}
@@ -73,6 +76,12 @@ export default class DtoConnectionPanel extends LightningElement {
         catch(e){this.historyError='Não foi possível consultar o histórico.';}
         finally{this.loadingHistory=false;}
     }
+    get archiveCollecting(){return this.archiveInfo?.state==='Collecting';}
+    get canArchive(){return !!this.archiveInfo&&['NotArchived','Paused','Collecting'].includes(this.archiveInfo.state);}
+    get archiveDisabled(){return this.archiveBusy||this.detailBusy;}
+    get archiveLabel(){return this.archiveInfo?.state==='NotArchived'?'Arquivar resultados':'Verificar / retomar arquivo';}
+    get archiveText(){const a=this.archiveInfo;if(!a)return '—';const labels={NotArchived:'Não arquivado',Collecting:'Arquivando',Paused:'Pausado',Incomplete:'Incompleto',Complete:'Arquivado'};return (labels[a.state]||a.state)+' · '+a.count+' / '+(a.expected??'—')+' métodos · '+a.pages+' páginas';}
+    get sourceLabel(){return this.detailSummary?.source==='Archive'?'Snapshot local verificado':'Consulta ao histórico remoto';}
     get hasDetails(){return !!this.detailRunId;}
     get hasDetailRows(){return this.detailRows.length>0;}
     get previousDisabled(){return this.detailBusy||!this.detailBack.length;}
@@ -89,11 +98,35 @@ export default class DtoConnectionPanel extends LightningElement {
     get detailClasses(){return (this.detailSummary?.classesCompleted??'—')+' / '+(this.detailSummary?.classesEnqueued??'—');}
     openDetails(event){
         this.closeDetails();this.detailRunId=event.currentTarget.dataset.id;
-        this.loadDetails(null,[]);
+        this.loadDetails(null,[]);this.refreshArchive();
     }
     closeDetails(){
+        this.archiveInfo=undefined;this.archiveBusy=false;this.archiveError='';this.archivePoll=false;
         this.detailGeneration++;this.detailRunId=undefined;this.detailRows=[];this.detailSummary=undefined;
         this.detailError='';this.detailBusy=false;this.detailCursor=null;this.detailNext=null;this.detailBack=[];
+    }
+    async refreshArchive(){
+        if(!this.detailRunId||this.archivePoll)return;
+        const id=this.detailRunId,branch=this.recordId;this.archivePoll=true;
+        try{
+            const previous=this.archiveInfo?.state;
+            const result=await archiveStatus({branchId:branch,executionId:id});
+            if(this.detailRunId!==id||this.recordId!==branch)return;
+            this.archiveInfo=result;
+            if(result?.state==='Complete'&&previous==='Collecting')await this.loadDetails(null,[]);
+        }catch(e){if(this.detailRunId===id)this.archiveError=e?.body?.message||'Status do arquivo indisponível.';}
+        finally{if(this.detailRunId===id)this.archivePoll=false;}
+    }
+    async requestArchive(){
+        if(this.archiveDisabled||!this.canArchive)return;
+        const id=this.detailRunId,branch=this.recordId;this.archiveBusy=true;this.archiveError='';
+        try{
+            const result=await archiveExecution({branchId:branch,executionId:id});
+            if(this.detailRunId!==id||this.recordId!==branch)return;
+            this.archiveInfo=result;
+            if(result?.state==='Complete')await this.loadDetails(null,[]);
+        }catch(e){if(this.detailRunId===id)this.archiveError=e?.body?.message||'Não foi possível iniciar o arquivo.';}
+        finally{if(this.detailRunId===id)this.archiveBusy=false;}
     }
     nextDetails(){if(!this.nextDisabled)this.loadDetails(this.detailNext,[...this.detailBack,this.detailCursor]);}
     previousDetails(){if(!this.previousDisabled)this.loadDetails(this.detailBack[this.detailBack.length-1],this.detailBack.slice(0,-1));}

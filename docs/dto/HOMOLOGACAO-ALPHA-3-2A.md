@@ -9,3 +9,5 @@ Entrega: consulta GET sob demanda, somente execução terminal de propriedade do
 5. Confirmar regressão de execução individual, histórico, escopo/fase e cobertura solicitada.
 Próxima etapa: persistência paginada em Files, verificação de integridade, recuperação de falhas, cobertura com semântica histórica explicitada.
 Fontes: https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apextestresult.html e https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apextestrunresult.html
+
+Homologação funcional: 10/10 critérios aprovados pelo operador, incluindo Stack Trace, consulta de histórico e uso sem PS legado. Evidência visual: 9 classes, 32 métodos, tempo remoto 5 s.

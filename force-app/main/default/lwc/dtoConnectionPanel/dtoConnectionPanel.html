@@ -50,7 +50,14 @@
                         <h3 class="slds-text-heading_small">Resultados · {detailLabel}</h3>
                         <lightning-button-icon icon-name="utility:close" alternative-text="Fechar detalhes" onclick={closeDetails}></lightning-button-icon>
                     </div>
-                    <p class="slds-text-body_small">Consulta ao histórico remoto. Os dados ainda não são arquivados na org central.</p>
+                    <p class="slds-text-body_small">Fonte: {sourceLabel}. Arquivos são privados e vinculados à execução pelo manifesto interno.</p>
+                    <template lwc:if={archiveInfo}>
+                        <div class="slds-box slds-theme_shade slds-var-m-vertical_small">
+                            <p>{archiveText}</p><p class="slds-text-body_small">{archiveInfo.message}</p>
+                            <template lwc:if={canArchive}><lightning-button label={archiveLabel} onclick={requestArchive} disabled={archiveDisabled}></lightning-button></template>
+                        </div>
+                    </template>
+                    <template lwc:if={archiveError}><p class="slds-text-color_error" role="alert">{archiveError}</p></template>
                     <template lwc:if={detailBusy}><lightning-spinner alternative-text="Carregando resultados" size="small"></lightning-spinner></template>
                     <template lwc:if={detailError}><p class="slds-text-color_error" role="alert">{detailError}</p></template>
                     <template lwc:if={detailSummary}>

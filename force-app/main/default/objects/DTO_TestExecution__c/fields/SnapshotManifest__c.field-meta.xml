@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>SnapshotManifest__c</fullName>
+    <description>Internal DTO archive state and immutable private file version references; service-managed.</description>
+    <label>Snapshot Manifest</label>
+    <length>131072</length>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

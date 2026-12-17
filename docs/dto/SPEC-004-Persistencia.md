@@ -8,3 +8,6 @@ DTO_TestExecution__c implementado com referência a Branch e Target, identidade 
 
 ## Alpha.3.1
 Campos TestLevel__c, ExecutionPhase__c e CollectCoverage__c registram escopo, fase declarada e solicitação de cobertura. Execuções antigas sem nível continuam RunSpecifiedTests. Duração apresentada como diferença entre CreatedDate e CompletedAt ou instante atual; não representa duração remota exata. Snapshot detalhado ainda não implementado.
+
+## Alpha.3.2b
+Implementar arquivo sob demanda em Files privados por página, vinculado logicamente ao registro pelo manifesto interno SnapshotManifest__c. ID da versão, SHA-256, cursor e contagens verificados. Não criar um registro customizado por método. Apenas owner e Branch autorizados no DTO; Files respeita acesso nativo. Complete exige todas as páginas e contagem conciliada. Limites: 200 páginas/10.000 métodos, 2 MB por página; pausas retomáveis sem POST. Sem expurgo automático. Cobertura, associação física a Related Files e coleta automática são etapas posteriores.
