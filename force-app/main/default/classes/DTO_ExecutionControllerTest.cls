@@ -319,4 +319,65 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    private static void archiveFixture(DTO_TestExecution__c run,String outcome){
+        Map<String,Object> m=new Map<String,Object>{'schema'=>1,'state'=>'Collecting','pages'=>new List<Object>(),'count'=>0};
+        List<Map<String,Object>> rows=new List<Map<String,Object>>{
+            new Map<String,Object>{'id'=>'fixture1','className'=>'ExampleTest','methodName'=>'testOne','outcome'=>outcome}};
+        Map<String,Object> page=new Map<String,Object>{'items'=>rows,'nextCursor'=>null,'remoteMethods'=>1,
+            'startTime'=>'2026-01-01T00:00:00Z','endTime'=>'2026-01-01T00:00:03Z','classesCompleted'=>1};
+        DTO_ResultArchive.appendPage(run,m,page,null);
+        run.SnapshotManifest__c=JSON.serialize(m);
+        update as system run;
+    }
+    @IsTest static void comparesStoredPairThroughUserModeQueriesAndVerifiedIndexes(){
+        System.runAs(operator()){
+            DTO_TestTarget__c target=new DTO_TestTarget__c(Name='Comparison fixture',NamedCredential__c='DTO_Test',Enabled__c=true);
+            insert as system target;
+            Datetime now=System.now();
+            DTO_TestExecution__c pre=new DTO_TestExecution__c(Target__c=target.Id,State__c='Passed',
+                TestLevel__c='RunLocalTests',ExecutionPhase__c='Pre-Deployment',RemoteJobId__c='707000000000001',
+                OrgIdSnapshot__c='00D000000000001',MethodsCompleted__c=1,MethodsEnqueued__c=1,
+                MethodsFailed__c=0,CompletedAt__c=now.addHours(-2));
+            DTO_TestExecution__c post=new DTO_TestExecution__c(Target__c=target.Id,State__c='Failed',
+                TestLevel__c='RunLocalTests',ExecutionPhase__c='Post-Deployment',RemoteJobId__c='707000000000002',
+                OrgIdSnapshot__c='00D000000000001',MethodsCompleted__c=1,MethodsEnqueued__c=1,
+                MethodsFailed__c=1,CompletedAt__c=now.addMinutes(-1));
+            insert as system new List<DTO_TestExecution__c>{pre,post};
+            Test.setCreatedDate(pre.Id,now.addHours(-3));
+            Test.setCreatedDate(post.Id,now.addHours(-1));
+            // Test private persistence/query paths with isolated local fixtures; public
+            // entry points still require a real authorized Flosum Branch.
+            List<DTO_TestExecution__c> pair=DTO_ExecutionController.readComparisonPair(null,pre.Id,post.Id);
+            try{DTO_ExecutionController.indexForPair(pair,'Pre',0);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Arquive'));}
+            archiveFixture(pre,'Pass');archiveFixture(post,'Fail');
+            pair=DTO_ExecutionController.readComparisonPair(null,pre.Id,post.Id);
+            Map<String,Object> summary=DTO_ExecutionController.summarizePair(pair[0],pair[1]);
+            Map<String,Object> before=(Map<String,Object>)summary.get('pre');
+            System.assertEquals('Complete',before.get('archiveState'));
+            System.assertEquals('2026-01-01T00:00:03Z',before.get('remoteEnd'));
+            System.assertEquals(1,before.get('classesCompleted'));
+            System.assertEquals(1,summary.get('failuresDelta'));
+            for(String side:new List<String>{'Pre','Post'}){
+                Map<String,Object> index=DTO_ExecutionController.indexForPair(pair,side,0);
+                List<Map<String,Object>> methods=(List<Map<String,Object>>)index.get('items');
+                System.assertEquals(1,methods.size());
+                System.assertEquals(side=='Pre'?'Pass':'Fail',methods[0].get('outcome'));
+                System.assertEquals(null,index.get('nextOffset'));
+            }
+            try{DTO_ExecutionController.indexForPair(pair,'Invalid',0);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Lado'));}
+            try{DTO_ExecutionController.indexForPair(pair,'Pre',2);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('integridade'));}
+            try{DTO_ExecutionController.readComparisonPair(null,pre.Id,pre.Id);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('distintas'));}
+            try{DTO_ExecutionController.readComparisonPair(null,pre.Id,target.Id);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponíveis'));}
+            try{DTO_ExecutionController.readDetailRun(null,target.Id);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
+            post.State__c='Running';update as system post;
+            try{DTO_ExecutionController.readDetailRun(null,post.Id);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('conclusão'));}
+        }
+    }
 }
