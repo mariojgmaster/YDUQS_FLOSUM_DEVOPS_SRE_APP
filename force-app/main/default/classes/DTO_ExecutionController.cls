@@ -432,29 +432,44 @@ public with sharing class DTO_ExecutionController {
     public static Map<String,Object> coveragePage(Id branchId,Id targetId,String afterId) {
         authorize();
         verifyBranch(branchId);
+        return coverageForVisibleTarget(targetId,afterId,50);
+    }
+    // The global coverage tab has no execution or Branch context. This is target-only read access:
+    // active target USER_MODE, DTO_Operate, authenticated principal and verified sandbox identity.
+    @AuraEnabled
+    public static Map<String,Object> appCurrentCoveragePage(Id targetId,String afterId){
+        authorize();
+        return coverageForVisibleTarget(targetId,afterId,200);
+    }
+    private static Map<String,Object> coverageForVisibleTarget(Id targetId,String afterId,Integer pageSize){
+        if(targetId==null||targetId.getSObjectType()!=DTO_TestTarget__c.SObjectType)throw error('Selecione um target válido.');
         DTO_TestTarget__c target=loadTarget(targetId);
         if(target.Organization__r==null || !DTO_TestRunner.validCredential(target.NamedCredential__c))
             throw error('Target não configurado.');
         try {
             String orgId=DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c);
-            return readCoverage(target.NamedCredential__c,orgId,afterId);
+            return readCoverageSized(target.NamedCredential__c,orgId,afterId,pageSize);
         } catch(AuraHandledException e) {throw e;}
         catch(DTO_ConnectionController.ConnectionException e){throw error(e.getMessage());}
         catch(Exception e){throw error('Cobertura indisponível. Verifique a Tooling API e o acesso do usuário de integração.');}
     }
     @TestVisible private static Map<String,Object> readCoverage(String credential,String orgId,String afterId) {
+        return readCoverageSized(credential,orgId,afterId,50);
+    }
+    @TestVisible private static Map<String,Object> readCoverageSized(String credential,String orgId,String afterId,Integer pageSize){
+        if(pageSize!=50&&pageSize!=200)throw error('Tamanho de página inválido.');
         if(!String.isBlank(afterId)&&!safeRemoteId(afterId)) throw error('Cursor de cobertura inválido.');
         String kind=DTO_ConnectionController.verifiedOrgKind(credential,orgId);
         if(kind!='sandbox'&&kind!='Developer Edition') throw error('Tipo de target não autorizado.');
         DTO_TestExecution__c context=new DTO_TestExecution__c(CredentialSnapshot__c=credential);
         String soql='SELECT Id, ApexClassOrTriggerId, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate';
         if(!String.isBlank(afterId)) soql+=' WHERE Id > \''+afterId+'\'';
-        List<Object> rows=detailQuery(context,soql+' ORDER BY Id LIMIT 51');
-        if(rows.size()>51) throw error('Página de cobertura inválida.');
+        List<Object> rows=detailQuery(context,soql+' ORDER BY Id LIMIT '+String.valueOf(pageSize+1));
+        if(rows.size()>pageSize+1) throw error('Página de cobertura inválida.');
         List<Map<String,Object>> items=new List<Map<String,Object>>();
         Set<String> seen=new Set<String>();
         String cursor;
-        for(Integer i=0;i<rows.size()&&i<50;i++){
+        for(Integer i=0;i<rows.size()&&i<pageSize;i++){
             Map<String,Object> row=(Map<String,Object>)rows[i];
             String rowId=(String)row.get('Id'),componentId=(String)row.get('ApexClassOrTriggerId');
             if(!safeRemoteId(rowId)||rowId==afterId||seen.contains(rowId)||!safeRemoteId(componentId))
@@ -470,7 +485,7 @@ public with sharing class DTO_ExecutionController {
                 'kind'=>componentId.startsWith('01p')?'Apex Class':componentId.startsWith('01q')?'Apex Trigger':'Apex',
                 'covered'=>covered,'uncovered'=>uncovered,'total'=>total,'percent'=>percent});
         }
-        return new Map<String,Object>{'items'=>items,'nextCursor'=>rows.size()==51?cursor:null,
+        return new Map<String,Object>{'items'=>items,'nextCursor'=>rows.size()==pageSize+1?cursor:null,
             'source'=>'ApexCodeCoverageAggregate','capturedAt'=>System.now()};
     }
     private static Decimal coverageCount(Object value){

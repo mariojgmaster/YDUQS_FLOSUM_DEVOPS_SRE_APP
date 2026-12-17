@@ -85,6 +85,9 @@
         System.assertEquals(false,saved.get('ambiguous'));
         post=[SELECT Id,CreatedDate,DeploymentEvidence__c FROM DTO_TestExecution__c WHERE Id=:post.Id WITH SYSTEM_MODE];
         System.assertNotEquals(null,DTO_DeploymentEvidence.candidateResult(pre,post,orgId,logs).get('saved'));
+        Map<String,Object> hidden=(Map<String,Object>)DTO_DeploymentEvidence.candidateResult(pre,post,orgId,new List<Flosum__Metadata_Log__c>()).get('saved');
+        System.assertEquals(true,hidden.get('unavailable'));
+        System.assertEquals(false,hidden.containsKey('id'));
         try{DTO_DeploymentEvidence.associateFromLogs(pre,post,item.Id,orgId,new List<Flosum__Metadata_Log__c>());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
         try{DTO_DeploymentEvidence.organization(new DTO_TestExecution__c(),new DTO_TestExecution__c());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
     }

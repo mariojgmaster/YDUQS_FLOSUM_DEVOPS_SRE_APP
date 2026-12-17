@@ -54,7 +54,17 @@ public with sharing class DTO_DeploymentEvidence {
     @TestVisible private static Map<String,Object> candidateResult(DTO_TestExecution__c pre,DTO_TestExecution__c post,Id orgId,List<Flosum__Metadata_Log__c> logs){
         Map<String,Object> result=analyzeWindow(logs,
             pre.Branch__c,orgId,pre.CompletedAt__c,post.CreatedDate);
-        result.put('saved',savedEvidence(pre,post));
+        Map<String,Object> saved=savedEvidence(pre,post);
+        if(saved!=null&&saved.get('otherPair')!=true){
+            Boolean visible=false;
+            for(Flosum__Metadata_Log__c log:logs){
+                if(String.valueOf(log.Id)==String.valueOf(saved.get('id'))&&eligible(log,pre.Branch__c,orgId,pre.CompletedAt__c,post.CreatedDate)){
+                    visible=true;break;
+                }
+            }
+            if(!visible)saved=new Map<String,Object>{'unavailable'=>true};
+        }
+        result.put('saved',saved);
         return result;
     }
     @TestVisible private static Map<String,Object> savedEvidence(DTO_TestExecution__c pre,DTO_TestExecution__c post){
