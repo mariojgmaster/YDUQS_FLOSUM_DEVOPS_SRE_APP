@@ -13,3 +13,5 @@ Sem criação ou alteração de PS, credenciais ou configurações Flosum. Conte
 6. Validar que outro usuário sem propriedade não consegue consultar o arquivo pelo DTO. Não criar compartilhamento público.
 7. Em teste maior, verificar várias páginas, retomada após falha e contagem integral. Não apagar dados remotos para testar.
 8. Confirmar ausência de novas atribuições e preservação do acesso de autenticação.
+
+A fila usa System.enqueueJob padrão. Caso a org central imponha limite de profundidade de encadeamento, a coleta pausa antes de ultrapassá-lo e permite retomada. O teste de estado ativo do job é isolado do agendador de testes; a duplicidade real continua sendo critério funcional.

@@ -55,10 +55,17 @@ private class DTO_ResultArchiveTest {
         DTO_TestExecution__c r=run(3);
         System.assertEquals('NotArchived',DTO_ResultArchive.status(r).get('state'));
         Test.startTest();
+        Integer beforeJobs=Limits.getQueueableJobs();
         System.assertEquals('Collecting',DTO_ResultArchive.begin(r.Id).get('state'));
-        System.assertEquals('Collecting',DTO_ResultArchive.begin(r.Id).get('state'));
+        System.assertEquals(beforeJobs+1,Limits.getQueueableJobs());
         Test.stopTest();
         r=[SELECT Id,MethodsCompleted__c,SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:r.Id WITH SYSTEM_MODE];
         System.assertEquals('Paused',DTO_ResultArchive.status(r).get('state'));
+    }
+    @IsTest static void recognizesActiveJobsWithoutDependingOnTestScheduler(){
+        for(String status:new List<String>{'Holding','Queued','Preparing','Processing'})
+            System.assert(DTO_ResultArchive.isRunningJob(status));
+        for(String status:new List<String>{'Completed','Failed','Aborted',null})
+            System.assertEquals(false,DTO_ResultArchive.isRunningJob(status));
     }
 }

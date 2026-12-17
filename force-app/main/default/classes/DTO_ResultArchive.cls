@@ -41,17 +41,18 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             String job=(String)m.get('job');
             if(!String.isBlank(job)){
                 List<AsyncApexJob> jobs=[SELECT Status FROM AsyncApexJob WHERE Id=:job WITH SYSTEM_MODE LIMIT 1];
-                Set<String> activeJobs=new Set<String>{'Holding','Queued','Preparing','Processing'};
-                if(!jobs.isEmpty() && activeJobs.contains(jobs[0].Status)) return status(run);
+                if(!jobs.isEmpty() && isRunningJob(jobs[0].Status)) return status(run);
             }
         }
         if(String.isBlank(run.RemoteJobId__c)||run.MethodsCompleted__c==null) throw new ArchiveException('Resultado remoto não confirmado.');
-        AsyncOptions options=new AsyncOptions();
-        options.MaximumQueueableStackDepth=MAX_PAGES+2;
-        Id jobId=System.enqueueJob(new DTO_ResultArchive(run.Id,run.Branch__c),options);
+        Id jobId=System.enqueueJob(new DTO_ResultArchive(run.Id,run.Branch__c));
         m.put('state','Collecting');m.put('job',String.valueOf(jobId));m.put('message','Coleta solicitada.');
         save(run,m);
         return status(run);
+    }
+    @TestVisible private static Boolean isRunningJob(String status){
+        Set<String> activeJobs=new Set<String>{'Holding','Queued','Preparing','Processing'};
+        return activeJobs.contains(status);
     }
     public void execute(QueueableContext context){
         String jobId=String.valueOf(context.getJobId());
@@ -68,8 +69,8 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             sp=Database.setSavepoint();
             appendPage(current,m,page,cursor);
             if(state(m)=='Collecting'){
-                if(Test.isRunningTest()){
-                    m.put('state','Paused');m.put('job',null);m.put('message','Coleta pausada entre páginas.');
+                if(Test.isRunningTest() || (AsyncInfo.hasMaxStackDepth() && AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth())){
+                    m.put('state','Paused');m.put('job',null);m.put('message','Coleta pausada entre páginas. Retome a coleta do snapshot.');
                 }else{
                     Id nextJob=System.enqueueJob(new DTO_ResultArchive(executionId,branchId));
                     m.put('job',String.valueOf(nextJob));
