@@ -2,8 +2,8 @@
 private class DTO_ExecutionControllerTest {
     private static User operator() {
         Id actor=UserInfo.getUserId();
-        List<PermissionSet> sets=[SELECT Id FROM PermissionSet WHERE Name IN ('DTO_Test_Admin','DTO_Test_Regression') WITH SYSTEM_MODE];
-        System.assertEquals(2,sets.size());
+        List<PermissionSet> sets=[SELECT Id FROM PermissionSet WHERE Name='DTO_Test_Admin' WITH SYSTEM_MODE];
+        System.assertEquals(1,sets.size());
         System.runAs(new User(Id=actor)) {
             for(PermissionSet ps:sets) {
                 if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:actor AND PermissionSetId=:ps.Id WITH SYSTEM_MODE]==0) {
@@ -115,5 +115,66 @@ private class DTO_ExecutionControllerTest {
         catch (AuraHandledException e) { System.assert(e.getMessage().contains('Confirme')); }
         try { DTO_ExecutionController.validateOptions('RunLocalTests','SampleTest','Standalone',true); System.assert(false); }
         catch (AuraHandledException e) { System.assert(e.getMessage().contains('Confirme')); }
+    }
+
+    private class DetailMock implements HttpCalloutMock {
+        Integer rowCount;
+        Boolean missing;
+        DetailMock(Integer count,Boolean missing){rowCount=count;this.missing=missing;}
+        public HttpResponse respond(HttpRequest req) {
+            System.assertEquals('GET',req.getMethod());
+            String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
+            HttpResponse response=new HttpResponse();response.setStatusCode(200);
+            if (url.contains('FROM Organization')) {
+                response.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            } else if (url.contains('FROM ApexTestRunResult')) {
+                System.assert(url.contains('707000000000001'));
+                response.setBody(missing?'{"done":true,"records":[]}':'{"done":true,"records":[{"Id":"05m000000000001","StartTime":"2026-01-01T00:00:00.000+0000","EndTime":"2026-01-01T00:00:02.000+0000","ClassesCompleted":1,"ClassesEnqueued":1,"MethodsCompleted":51}]}');
+            } else {
+                System.assert(url.contains('ApexTestRunResultId = \'05m000000000001\''));
+                System.assert(url.contains('IsTestSetup = false'));
+                System.assert(url.contains('LIMIT 51'));
+                List<Object> rows=new List<Object>();
+                for(Integer i=1;i<=rowCount;i++){
+                    rows.add(new Map<String,Object>{'Id'=>'07M'+String.valueOf(i).leftPad(12,'0'),
+                        'ApexClass'=>new Map<String,Object>{'Name'=>'ExampleTest','NamespacePrefix'=>null},
+                        'MethodName'=>'test'+i,'Outcome'=>i==1?'Fail':'Pass',
+                        'Message'=>i==1?'expected failure':null,'StackTrace'=>i==1?'Class.ExampleTest: line 2':null});
+                }
+                response.setBody(JSON.serialize(new Map<String,Object>{'done'=>true,'records'=>rows}));
+            }
+            return response;
+        }
+    }
+    private static DTO_TestExecution__c detailRun(){
+        return new DTO_TestExecution__c(RemoteJobId__c='707000000000001',
+            OrgIdSnapshot__c='00D000000000001',CredentialSnapshot__c='DTO_Test',MethodsCompleted__c=51);
+    }
+    @IsTest static void pagesRemoteMethodsAndFailureDetails(){
+        Test.setMock(HttpCalloutMock.class,new DetailMock(51,false));
+        Map<String,Object> result=DTO_ExecutionController.readRemoteDetails(detailRun(),null);
+        List<Map<String,Object>> items=(List<Map<String,Object>>)result.get('items');
+        System.assertEquals(50,items.size());
+        System.assertNotEquals(null,result.get('nextCursor'));
+        System.assertEquals('ExampleTest',items[0].get('className'));
+        System.assertEquals('Fail',items[0].get('outcome'));
+        System.assertEquals('expected failure',items[0].get('message'));
+        System.assertEquals('Class.ExampleTest: line 2',items[0].get('stackTrace'));
+        Test.setMock(HttpCalloutMock.class,new DetailMock(1,false));
+        result=DTO_ExecutionController.readRemoteDetails(detailRun(),null);
+        System.assertEquals(null,result.get('nextCursor'));
+    }
+    @IsTest static void rejectsUnsafeCursorAndExpiredResults(){
+        try { DTO_ExecutionController.readRemoteDetails(detailRun(),'bad cursor');System.assert(false); }
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('inválido'));}
+        Test.setMock(HttpCalloutMock.class,new DetailMock(0,true));
+        try { DTO_ExecutionController.readRemoteDetails(detailRun(),null);System.assert(false); }
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('expirado'));}
+    }
+    @IsTest static void rejectsMissingBranchForDetails(){
+        System.runAs(operator()){
+            try { DTO_ExecutionController.executionDetails(null,null,null);System.assert(false); }
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
     }
 }

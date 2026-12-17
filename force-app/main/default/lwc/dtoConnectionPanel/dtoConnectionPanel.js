@@ -1,6 +1,7 @@
 import { LightningElement, api } from 'lwc';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import executionDetails from '@salesforce/apex/DTO_ExecutionController.executionDetails';
 import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
 import regressionAvailable from '@salesforce/apex/DTO_ExecutionController.regressionAvailable';
 import startTest from '@salesforce/apex/DTO_ExecutionController.startTest';
@@ -9,11 +10,12 @@ import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMon
 export default class DtoConnectionPanel extends LightningElement {
     _recordId;
     @api get recordId(){return this._recordId;}
-    set recordId(value){this._recordId=value;if(this.isConnected && value)this.refresh();}
+    set recordId(value){if(this._recordId!==value)this.closeDetails();this._recordId=value;if(this.isConnected && value)this.refresh();}
     options=[];selected='';busy=false;message='';failed=false;className='';
     regression=false;mode='RunSpecifiedTests';phase='Standalone';coverage=false;confirmed=false;
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     phases=[{label:'Standalone — diagnóstico',value:'Standalone'},{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'}];
+    detailRunId;detailRows=[];detailSummary;detailError='';detailBusy=false;detailCursor=null;detailNext=null;detailBack=[];detailGeneration=0;
     runs=[];historyError='';timer;loadingHistory=false;
     connectedCallback(){this.load();if(this.recordId)this.refresh();this.timer=setInterval(()=>{if(this.hasActive)this.refresh();},15000);}
     disconnectedCallback(){clearInterval(this.timer);}
@@ -61,6 +63,7 @@ export default class DtoConnectionPanel extends LightningElement {
         this.loadingHistory=true;this.historyError='';
         try{const rows=await listExecutions({branchId:this.recordId});
             this.runs=rows.map(r=>({...r,targetName:r.Target__r?.Name||'—',canResume:r.State__c==='MonitoringPaused',
+                canDetails:!!r.RemoteJobId__c&&['Passed','Failed','Aborted','CompletedUnverified'].includes(r.State__c),
                 scope:r.TestLevel__c==='RunLocalTests'?'RunLocalTests':(r.ClassName__c||'Escopo não disponível'),
                 phaseLabel:r.ExecutionPhase__c||'Fase não informada',coverageLabel:r.CollectCoverage__c===true?'Coleta solicitada':r.CollectCoverage__c===false?'Sem coleta':'Cobertura não informada',
                 hasProgress:Number(r.MethodsEnqueued__c)>0,percent:Number(r.MethodsEnqueued__c)>0?Math.min(100,Math.max(0,Math.floor(100*(r.MethodsCompleted__c??0)/r.MethodsEnqueued__c))):0,
@@ -69,6 +72,44 @@ export default class DtoConnectionPanel extends LightningElement {
                 failures:r.MethodsFailed__c??'—'}));}
         catch(e){this.historyError='Não foi possível consultar o histórico.';}
         finally{this.loadingHistory=false;}
+    }
+    get hasDetails(){return !!this.detailRunId;}
+    get hasDetailRows(){return this.detailRows.length>0;}
+    get previousDisabled(){return this.detailBusy||!this.detailBack.length;}
+    get nextDisabled(){return this.detailBusy||!this.detailNext;}
+    get detailPage(){return this.detailBack.length+1;}
+    get remoteDuration(){
+        const start=Date.parse(this.detailSummary?.startTime),end=Date.parse(this.detailSummary?.endTime);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return 'Não disponível';
+        const sec=Math.floor((end-start)/1000);return `${Math.floor(sec/3600)}h ${Math.floor(sec%3600/60)}m ${sec%60}s`;
+    }
+    get detailLabel(){return this.runs.find(r=>r.Id===this.detailRunId)?.Name||'Execução';}
+    get expectedDetailMethods(){return this.detailSummary?.expectedMethods??'—';}
+    get remoteDetailMethods(){return this.detailSummary?.remoteMethods??'—';}
+    get detailClasses(){return (this.detailSummary?.classesCompleted??'—')+' / '+(this.detailSummary?.classesEnqueued??'—');}
+    openDetails(event){
+        this.closeDetails();this.detailRunId=event.currentTarget.dataset.id;
+        this.loadDetails(null,[]);
+    }
+    closeDetails(){
+        this.detailGeneration++;this.detailRunId=undefined;this.detailRows=[];this.detailSummary=undefined;
+        this.detailError='';this.detailBusy=false;this.detailCursor=null;this.detailNext=null;this.detailBack=[];
+    }
+    nextDetails(){if(!this.nextDisabled)this.loadDetails(this.detailNext,[...this.detailBack,this.detailCursor]);}
+    previousDetails(){if(!this.previousDisabled)this.loadDetails(this.detailBack[this.detailBack.length-1],this.detailBack.slice(0,-1));}
+    async loadDetails(cursor,back){
+        const generation=++this.detailGeneration;
+        this.detailBusy=true;this.detailError='';
+        try{
+            const result=await executionDetails({branchId:this.recordId,executionId:this.detailRunId,afterId:cursor});
+            if(generation!==this.detailGeneration)return;
+            this.detailRows=(result.items||[]).map(r=>({...r,
+                qualifiedClass:[r.namespaceName,r.className].filter(Boolean).join('.')||'Classe indisponível',
+                outcomeLabel:r.outcome||'Não informado',
+                hasFailure:!!(r.message||r.stackTrace),message:r.message||'',stackTrace:r.stackTrace||''}));
+            this.detailSummary=result;this.detailNext=result.nextCursor;this.detailCursor=cursor;this.detailBack=back;
+        }catch(e){if(generation===this.detailGeneration)this.detailError=e?.body?.message||'Não foi possível consultar os detalhes.';}
+        finally{if(generation===this.detailGeneration)this.detailBusy=false;}
     }
     elapsed(run){const start=Date.parse(run.CreatedDate);const end=run.CompletedAt__c?Date.parse(run.CompletedAt__c):Date.now();if(!Number.isFinite(start)||!Number.isFinite(end))return '—';const sec=Math.max(0,Math.floor((end-start)/1000));return `${Math.floor(sec/3600)}h ${Math.floor(sec%3600/60)}m ${sec%60}s`;}
     async resume(event){
