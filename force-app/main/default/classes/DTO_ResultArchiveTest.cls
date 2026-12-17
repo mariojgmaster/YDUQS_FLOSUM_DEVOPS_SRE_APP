@@ -76,4 +76,27 @@ private class DTO_ResultArchiveTest {
         for(String status:new List<String>{'Completed','Failed','Aborted',null})
             System.assertEquals(false,DTO_ResultArchive.isRunningJob(status));
     }
+    @IsTest static void readsCompactVerifiedMethodIndex(){
+        DTO_TestExecution__c r=run(3);
+        Map<String,Object> m=manifest();
+        Map<String,Object> a=page(2,null,'cursor1');
+        List<Map<String,Object>> rows=(List<Map<String,Object>>)a.get('items');
+        rows[0].put('message','PRIVATE_FAILURE');rows[0].put('stackTrace','PRIVATE_STACK');
+        DTO_ResultArchive.appendPage(r,m,a,null);
+        DTO_ResultArchive.appendPage(r,m,page(1,'cursor1',null),'cursor1');
+        r.SnapshotManifest__c=JSON.serialize(m);
+        Map<String,Object> index=DTO_ResultArchive.methodIndex(r,0);
+        System.assertEquals(3,((List<Map<String,Object>>)index.get('items')).size());
+        System.assertEquals(null,index.get('nextOffset'));
+        System.assertEquals(2,index.get('totalPages'));
+        System.assert(!JSON.serialize(index).contains('PRIVATE_'));
+        index=DTO_ResultArchive.methodIndex(r,1);
+        System.assertEquals(1,((List<Map<String,Object>>)index.get('items')).size());
+        try{DTO_ResultArchive.methodIndex(r,2);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('inválida'));}
+        ((Map<String,Object>)((List<Object>)m.get('pages'))[1]).put('sha256','wrong');
+        r.SnapshotManifest__c=JSON.serialize(m);
+        try{DTO_ResultArchive.methodIndex(r,1);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('integridade'));}
+        m.put('count',2);r.SnapshotManifest__c=JSON.serialize(m);
+        try{DTO_ResultArchive.methodIndex(r,0);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('incompleto'));}
+    }
 }

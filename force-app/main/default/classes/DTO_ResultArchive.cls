@@ -157,4 +157,55 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         result.put('source','Archive');
         return result;
     }
+
+    // A bounded index of verified archive pages. Only identities/outcomes leave Apex;
+    // messages and stack traces remain available through the existing detail endpoint.
+    public static Map<String,Object> methodIndex(DTO_TestExecution__c run,Integer offset){
+        Map<String,Object> m=manifest(run);
+        List<Object> refs=pages(m);
+        if(state(m)!='Complete'||run.MethodsCompleted__c==null||
+            n(m.get('count'))!=run.MethodsCompleted__c.intValue()||
+            refs.isEmpty()||refs.size()>MAX_PAGES)
+            throw new ArchiveException('Snapshot incompleto.');
+        if(offset==null||offset<0||offset>=refs.size())throw new ArchiveException('Página inválida.');
+        Integer end=Math.min(offset+4,refs.size());
+        Set<Id> ids=new Set<Id>();
+        for(Integer i=offset;i<end;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
+        if(ids.size()!=end-offset)throw new ArchiveException('Versões duplicadas.');
+        Id actor=UserInfo.getUserId();
+        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>([
+            SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE
+        ]);
+        List<Map<String,Object>> items=new List<Map<String,Object>>();
+        Integer loadedBytes=0;
+        Integer next=offset;
+        for(Integer i=offset;i<end;i++){
+            Map<String,Object> ref=(Map<String,Object>)refs[i];
+            Id version=Id.valueOf((String)ref.get('version'));
+            if(!sizes.containsKey(version)||sizes.get(version).ContentSize==null)
+                throw new ArchiveException('Arquivo indisponível.');
+            Integer bytes=sizes.get(version).ContentSize;
+            // Large files are read one at a time, using the existing verified reader.
+            if(i>offset&&(loadedBytes+bytes>262144||Limits.getHeapSize()>1000000))break;
+            String cursor=(String)ref.get('cursor');
+            String previous=i==0?null:(String)((Map<String,Object>)refs[i-1]).get('next');
+            String expectedNext=i+1==refs.size()?null:(String)((Map<String,Object>)refs[i+1]).get('cursor');
+            if(!same(cursor,previous)||!same((String)ref.get('next'),expectedNext)||
+                (i>0&&cursor==null)||(i+1<refs.size()&&expectedNext==null))
+                throw new ArchiveException('Cadeia de páginas inválida.');
+            Map<String,Object> data=readPage(run,cursor);
+            for(Object raw:(List<Object>)data.get('items')){
+                Map<String,Object> row=(Map<String,Object>)raw;
+                String cls=(String)row.get('className'),method=(String)row.get('methodName'),
+                    ns=(String)row.get('namespaceName'),outcome=(String)row.get('outcome');
+                if(String.isBlank(cls)||String.isBlank(method)||String.isBlank(outcome))
+                    throw new ArchiveException('Identidade de método incompleta.');
+                items.add(new Map<String,Object>{'className'=>cls,'methodName'=>method,
+                    'namespaceName'=>ns,'outcome'=>outcome});
+            }
+            loadedBytes+=bytes;next=i+1;
+        }
+        return new Map<String,Object>{'items'=>items,'nextOffset'=>next<refs.size()?next:null,
+            'totalPages'=>refs.size(),'expected'=>run.MethodsCompleted__c};
+    }
 }

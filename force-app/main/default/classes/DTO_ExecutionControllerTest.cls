@@ -313,4 +313,10 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    @IsTest static void methodIndexRequiresAccessibleBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.compareMethodIndex(null,null,null,'Pre',0);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }

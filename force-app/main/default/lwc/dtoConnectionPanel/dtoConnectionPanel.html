@@ -79,7 +79,30 @@
                                     <tbody><template for:each={comparisonRows} for:item="item"><tr key={item.key}><th scope="row">{item.label}</th><td>{item.pre}</td><td>{item.post}</td><td>{item.delta}</td></tr></template></tbody>
                                 </table>
                             </div>
-                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. Sem análise nominal ou delta de cobertura nesta versão.</p>
+                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. Delta de cobertura em incremento posterior.</p>
+                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
+                                <h4 class="slds-text-title_bold">Comparação por método</h4>
+                                <p class="slds-text-body_small">Exige dois snapshots completos. Ausente não significa necessariamente excluído. Falha de método adicionado aparece na categoria Adicionados. Nenhuma nova execução é iniciada.</p>
+                                <lightning-button label="Comparar métodos" onclick={compareMethods} disabled={nominalDisabled} class="slds-var-m-top_small"></lightning-button>
+                                <template lwc:if={nominalBusy}><lightning-progress-bar value={nominalProgress}></lightning-progress-bar><p>Lendo snapshots: {nominalLoaded} métodos</p></template>
+                                <template lwc:if={nominalError}><p class="slds-text-color_error" role="alert">{nominalError}</p></template>
+                                <template lwc:if={nominalResult}>
+                                    <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
+                                        <template for:each={nominalCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2 slds-var-p-vertical_x-small"><p class="slds-text-body_small">{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
+                                    </div>
+                                    <lightning-combobox label="Resultado da comparação" value={nominalFilter} options={nominalOptions} onchange={changeNominalFilter}></lightning-combobox>
+                                    <lightning-input type="search" label="Buscar classe ou método" value={nominalSearch} onchange={changeNominalSearch}></lightning-input>
+                                    <div class="slds-scrollable_x slds-var-m-top_small">
+                                        <table class="slds-table slds-table_bordered slds-table_cell-buffer">
+                                            <thead><tr><th scope="col">Método</th><th scope="col">Pre</th><th scope="col">Post</th><th scope="col">Mudança</th></tr></thead>
+                                            <tbody><template for:each={nominalRows} for:item="method"><tr key={method.key}><th scope="row">{method.name}</th><td>{method.pre}</td><td>{method.post}</td><td>{method.label}</td></tr></template></tbody>
+                                        </table>
+                                    </div>
+                                    <p>{nominalPageText}</p>
+                                    <lightning-button label="Métodos anteriores" onclick={previousNominal} disabled={nominalPrevDisabled}></lightning-button>
+                                    <lightning-button label="Próximos métodos" onclick={nextNominal} disabled={nominalNextDisabled}></lightning-button>
+                                </template>
+                            </div>
                         </template>
                     </section>
                 </template>

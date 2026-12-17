@@ -600,6 +600,23 @@
         "DTO_ResultArchiveTest",
         "DTO_CoverageArchiveTest"
       ]
+    },
+    "dto-020a2": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-020a2.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_ResultArchiveTest",
+        "DTO_CoverageArchiveTest"
+      ]
     }
   }
 }
