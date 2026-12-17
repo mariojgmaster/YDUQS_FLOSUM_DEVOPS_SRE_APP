@@ -69,4 +69,23 @@
         try{DTO_DeploymentEvidence.buildEvidence(pre,post,item,org.Id,false);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('incompatível'));}
         try{DTO_DeploymentEvidence.associate(pre,post,org.Id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Metadata Log'));}
     }
+    @IsTest static void bindsEligibleLogFromWindowAndReadsSavedEvidence(){
+        DTO_TestExecution__c pre=new DTO_TestExecution__c(State__c='Passed',CompletedAt__c=at(1));
+        DTO_TestExecution__c post=new DTO_TestExecution__c(State__c='Passed');
+        insert as system new List<DTO_TestExecution__c>{pre,post};
+        Test.setCreatedDate(post.Id,at(3));
+        post=[SELECT Id,CreatedDate,DeploymentEvidence__c FROM DTO_TestExecution__c WHERE Id=:post.Id WITH SYSTEM_MODE];
+        Id branchId=fakeId(Flosum__Branch__c.SObjectType),orgId=fakeId(Flosum__Organisation__c.SObjectType);
+        pre.Branch__c=branchId;post.Branch__c=branchId;
+        Flosum__Metadata_Log__c item=log(branchId,orgId);item.Id=fakeId(Flosum__Metadata_Log__c.SObjectType);
+        List<Flosum__Metadata_Log__c> logs=new List<Flosum__Metadata_Log__c>{item};
+        System.assertEquals(null,DTO_DeploymentEvidence.candidateResult(pre,post,orgId,logs).get('saved'));
+        Map<String,Object> saved=DTO_DeploymentEvidence.associateFromLogs(pre,post,item.Id,orgId,logs);
+        System.assertEquals(item.Id,saved.get('id'));
+        System.assertEquals(false,saved.get('ambiguous'));
+        post=[SELECT Id,CreatedDate,DeploymentEvidence__c FROM DTO_TestExecution__c WHERE Id=:post.Id WITH SYSTEM_MODE];
+        System.assertNotEquals(null,DTO_DeploymentEvidence.candidateResult(pre,post,orgId,logs).get('saved'));
+        try{DTO_DeploymentEvidence.associateFromLogs(pre,post,item.Id,orgId,new List<Flosum__Metadata_Log__c>());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
+        try{DTO_DeploymentEvidence.organization(new DTO_TestExecution__c(),new DTO_TestExecution__c());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
+    }
 }

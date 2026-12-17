@@ -1,5 +1,4 @@
 public with sharing class DTO_DeploymentEvidence {
-    private class EvidenceException extends Exception {}
     private static AuraHandledException error(String message){
         AuraHandledException e=new AuraHandledException(message);e.setMessage(message);return e;
     }
@@ -11,7 +10,7 @@ public with sharing class DTO_DeploymentEvidence {
             pre.OrgIdSnapshot__c!=post.OrgIdSnapshot__c)throw error('Identidade histórica do target não confirmada.');
         return target.Organization__c;
     }
-    private static Id organization(DTO_TestExecution__c pre,DTO_TestExecution__c post){
+    @TestVisible private static Id organization(DTO_TestExecution__c pre,DTO_TestExecution__c post){
         List<DTO_TestTarget__c> targets=[SELECT Id,Organization__c,Organization__r.Flosum__Organisation_ID__c
             FROM DTO_TestTarget__c WHERE Id=:pre.Target__c WITH USER_MODE];
         if(targets.size()!=1)throw error('Target histórico indisponível.');
@@ -50,7 +49,10 @@ public with sharing class DTO_DeploymentEvidence {
     }
     public static Map<String,Object> candidates(DTO_TestExecution__c pre,DTO_TestExecution__c post){
         Id orgId=organization(pre,post);
-        Map<String,Object> result=analyzeWindow(windowLogs(orgId,pre.CompletedAt__c,post.CreatedDate),
+        return candidateResult(pre,post,orgId,windowLogs(orgId,pre.CompletedAt__c,post.CreatedDate));
+    }
+    @TestVisible private static Map<String,Object> candidateResult(DTO_TestExecution__c pre,DTO_TestExecution__c post,Id orgId,List<Flosum__Metadata_Log__c> logs){
+        Map<String,Object> result=analyzeWindow(logs,
             pre.Branch__c,orgId,pre.CompletedAt__c,post.CreatedDate);
         result.put('saved',savedEvidence(pre,post));
         return result;
@@ -89,6 +91,9 @@ public with sharing class DTO_DeploymentEvidence {
         if(logId==null||logId.getSObjectType()!=Flosum__Metadata_Log__c.SObjectType)throw error('Selecione um Metadata Log válido.');
         Id orgId=organization(pre,post);
         List<Flosum__Metadata_Log__c> logs=windowLogs(orgId,pre.CompletedAt__c,post.CreatedDate);
+        return associateFromLogs(pre,post,logId,orgId,logs);
+    }
+    @TestVisible private static Map<String,Object> associateFromLogs(DTO_TestExecution__c pre,DTO_TestExecution__c post,Id logId,Id orgId,List<Flosum__Metadata_Log__c> logs){
         Map<String,Object> result=analyzeWindow(logs,pre.Branch__c,orgId,pre.CompletedAt__c,post.CreatedDate);
         if(result.get('truncated')==true)throw error('Janela contém muitos logs. Associação não confirmada.');
         for(Flosum__Metadata_Log__c log:logs){
