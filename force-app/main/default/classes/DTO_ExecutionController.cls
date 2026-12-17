@@ -288,7 +288,9 @@ public with sharing class DTO_ExecutionController {
     }
 
     public static Map<String,Object> remoteCoverageForArchive(DTO_TestExecution__c run,String cursor) {
-        DTO_TestTarget__c target=loadTarget(run.Target__c);
+        return coverageForTarget(run,loadTarget(run.Target__c),cursor);
+    }
+    @TestVisible private static Map<String,Object> coverageForTarget(DTO_TestExecution__c run,DTO_TestTarget__c target,String cursor){
         if(target.Organization__r==null || target.NamedCredential__c!=run.CredentialSnapshot__c ||
             DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
             throw error('Configuração do target alterada.');

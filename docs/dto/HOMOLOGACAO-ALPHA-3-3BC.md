@@ -10,3 +10,6 @@ Gestão de armazenamento por execução: contagem de versões referenciadas dos 
 6. Confirmar regressões de conexão, RunLocalTests, histórico, cobertura atual e arquivo automático dos métodos. Sem novas atribuições.
 7. Testar recuperação de pausa e multipágina em target maior; não remover arquivos reais para testar.
 Fontes: https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apexcodecoverageaggregate.html e https://developer.salesforce.com/docs/platform/object-reference/references/standard-objects/object-contentversion.html
+
+## Homologação parcial e reconciliação
+Operador aprovou 4/4 regressões e 8/8 critérios de cobertura histórica, 7 critérios de armazenamento/retenção pendentes (não classificados como falhas). A execução CI 49954738816 registrou 50 testes sem erros, compilação aprovada e uma advertência de cobertura; não houve deploy efetivo nesse workflow. Evidência do operador não comprova o SHA implantado. Revalidar o pacote completo sem reduzir cobertura, ampliar testes de persistência transacional, lease, retomada e retenção sem exclusão; diagnóstico sanitizado enumera somente nomes de componentes já allowlisted. Não alterar credenciais nem PS. Confirmar seção de armazenamento e retenção depois de deploy confirmado.

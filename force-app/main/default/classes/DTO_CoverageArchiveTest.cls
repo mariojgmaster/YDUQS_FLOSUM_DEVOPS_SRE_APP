@@ -64,4 +64,50 @@ private class DTO_CoverageArchiveTest {
         r.State__c='Passed';r.CoverageManifest__c='invalid';update as system r;
         System.assertEquals(false,DTO_CoverageArchive.tryStart(r.Id));
     }
+    private static DTO_TestExecution__c reload(Id runId){
+        return [SELECT Id, State__c, CoverageManifest__c, SnapshotManifest__c, RetentionDays__c,
+            CreatedDate, CompletedAt__c FROM DTO_TestExecution__c WHERE Id=:runId WITH SYSTEM_MODE];
+    }
+    @IsTest static void persistsWorkerPageRejectsStaleLeaseAndPreservesFiles(){
+        DTO_TestExecution__c r=run();
+        Map<String,Object> m=manifest();m.put('lease','current');
+        r.CoverageManifest__c=JSON.serialize(m);update as system r;
+        System.assertEquals(false,DTO_CoverageArchive.persistPage(r.Id,'stale',null,page('one','one')));
+        System.assertEquals(false,DTO_CoverageArchive.persistPage(r.Id,'current','bad',page('one','one')));
+        System.assertEquals(true,DTO_CoverageArchive.persistPage(r.Id,'current',null,page('one','one')));
+        r=reload(r.Id);
+        System.assertEquals('Paused',DTO_CoverageArchive.management(r).get('state'));
+        System.assertEquals(false,DTO_CoverageArchive.persistPage(r.Id,'current',null,page('one','one')));
+        m=(Map<String,Object>)JSON.deserializeUntyped(r.CoverageManifest__c);
+        m.put('lease','resumed');m.put('state','Collecting');
+        r.CoverageManifest__c=JSON.serialize(m);update as system r;
+        System.assertEquals(true,DTO_CoverageArchive.persistPage(r.Id,'resumed','one',page('two',null)));
+        r=reload(r.Id);
+        Map<String,Object> info=DTO_CoverageArchive.management(r);
+        System.assertEquals('Complete',info.get('state'));
+        System.assertEquals(2,info.get('fileCount'));
+        System.assertEquals(true,info.get('sizeComplete'));
+        System.assert(Long.valueOf(String.valueOf(info.get('visibleBytes')))>0);
+        String original=r.CoverageManifest__c;
+        Integer jobs=Limits.getQueueableJobs();
+        System.assertEquals('Complete',DTO_CoverageArchive.begin(r.Id).get('state'));
+        System.assertEquals(jobs,Limits.getQueueableJobs());
+        for(Integer days:new List<Integer>{90,180,365,730,0}){
+            System.assertEquals(days,DTO_CoverageArchive.setRetention(r.Id,days).get('days'));
+            DTO_TestExecution__c saved=reload(r.Id);
+            System.assertEquals(original,saved.CoverageManifest__c);
+            System.assertEquals(2,DTO_CoverageArchive.management(saved).get('visibleFiles'));
+            System.assertEquals('CoverageArchive',DTO_CoverageArchive.readPage(saved,null).get('source'));
+        }
+    }
+    @IsTest static void invalidWorkerPageLeavesManifestIntact(){
+        DTO_TestExecution__c r=run();
+        Map<String,Object> m=manifest();m.put('lease','current');
+        r.CoverageManifest__c=JSON.serialize(m);update as system r;
+        String original=r.CoverageManifest__c;
+        try{DTO_CoverageArchive.persistPage(r.Id,'current',null,page('one','bad'));System.assert(false);}
+        catch(Exception e){System.assert(e.getMessage().contains('Cursor'));}
+        System.assertEquals(original,reload(r.Id).CoverageManifest__c);
+        System.assertEquals(0,DTO_CoverageArchive.management(reload(r.Id)).get('fileCount'));
+    }
 }

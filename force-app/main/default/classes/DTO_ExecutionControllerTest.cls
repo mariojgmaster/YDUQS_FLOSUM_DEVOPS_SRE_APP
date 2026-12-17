@@ -255,4 +255,15 @@ private class DTO_ExecutionControllerTest {
             try{DTO_ExecutionController.saveRetention(null,null,90);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    @IsTest static void archivedCoverageChecksConfiguredTarget(){
+        DTO_TestExecution__c r=detailRun();
+        r.OrgIdSnapshot__c=DTO_TestRunner.canonicalOrg('00D000000000001');
+        DTO_TestTarget__c target=new DTO_TestTarget__c(NamedCredential__c='DTO_Test');
+        target.Organization__r=new Flosum__Organisation__c(Flosum__Organisation_ID__c='00D000000000001');
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(1,false,false,false));
+        System.assertEquals('ApexCodeCoverageAggregate',DTO_ExecutionController.coverageForTarget(r,target,null).get('source'));
+        target.NamedCredential__c='DTO_Other';
+        try{DTO_ExecutionController.coverageForTarget(r,target,null);System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('alterada'));}
+    }
 }
