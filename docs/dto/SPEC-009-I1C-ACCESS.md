@@ -21,3 +21,7 @@ PLAN [#391](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/issues/
 A/B leitura mediada real, escrita do owner, negativa de escrita de B, escopo Branch, cursor e execução adulterados, Branch inexistente, ausência de DTO, matriz equivalente ao acesso nativo de C/Admin e perda de DTO_Operate após remoção do grant sintético confirmados. Não confundir revogação de DTO com revogação por sharing. Os perfis disponíveis impediram garantir o cenário real C/Admin negados exclusivamente por Branch e a remoção de um grant de Branch não prova perda de acesso quando há concessões de base. Gate S2 de revogação nativa permanece pendente de homologação com usuário efetivamente restrito, sem alterações de segurança da org.
 
 I1c aprovado tecnicamente no dry-run; deploy I1c e habilitação de histórico compartilhado são atos separados. A solução I1b já está implantada; manter comportamento legado até integração e homologação dos contratos restantes.
+
+## Implantação I1c — 17/12/2026
+
+[Issue #393](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/issues/393), [run 50112765066](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50112765066), SHA `9bd1f4ad6194709f835c32c5e366b6c7c9eaf5d1`. Dry-run e real deploy Succeeded, 8/8 testes, 0 erros de componentes/testes e avisos de cobertura. `SDOA_REAL_DEPLOY_SUCCEEDED` e `SDOA_M5_DEPLOY_SUCCEEDED` confirmaram escrita persistente. Gate estrito de revogação nativa por Branch continua pendente, sem habilitação do histórico compartilhado.
