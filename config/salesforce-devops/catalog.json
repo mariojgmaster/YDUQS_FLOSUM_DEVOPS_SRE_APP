@@ -721,6 +721,23 @@
       ],
       "test_level": "NoTestRun",
       "tests": []
+    },
+    "dto-040-i2-live-progress": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i2-live-progress.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ExecutionControllerTest",
+        "DTO_TestRunnerTest",
+        "DTO_ConnectionControllerTest",
+        "DTO_ResultArchiveTest",
+        "DTO_AccessPolicyTest"
+      ]
     }
   }
 }

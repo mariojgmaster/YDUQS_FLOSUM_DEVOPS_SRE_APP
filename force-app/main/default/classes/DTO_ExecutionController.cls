@@ -122,9 +122,106 @@ public with sharing class DTO_ExecutionController {
             out.put('testLevel',row.TestLevel__c);out.put('phase',row.ExecutionPhase__c);
             out.put('coverageRequested',row.CollectCoverage__c);
         }
-        // The remote elapsed time is not stored on the execution; never label local elapsed as remote.
+        // Duration is resolved on demand by branchLiveProgress from a verified snapshot or the target.
         return out;
     }
+    // Foreground monitor is read-only. The existing Queueable remains the single writer,
+    // preserves the remote job lock and starts archival after terminal state is persisted.
+    @AuraEnabled
+    public static Map<String,Object> branchLiveProgress(Id branchId,Id executionId) {
+        authorize();
+        verifyBranch(branchId);
+        DTO_TestExecution__c run=readLiveRun(branchId,executionId);
+        Set<String> terminal=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
+        if(terminal.contains(run.State__c)) {
+            Map<String,Object> archived=archivedTiming(run);
+            if(archived!=null)return archived;
+        }
+        Set<String> readable=new Set<String>{'Queued','Running','Passed','Failed','Aborted','CompletedUnverified'};
+        if(!readable.contains(run.State__c) ||
+            !safeRemoteId(run.RemoteJobId__c) || !run.RemoteJobId__c.startsWith('707')) {
+            return new Map<String,Object>{'available'=>false};
+        }
+        try {
+            DTO_TestTarget__c target=loadTarget(run.Target__c);
+            if(target.Organization__r==null || !DTO_TestRunner.validCredential(run.CredentialSnapshot__c) ||
+                target.NamedCredential__c!=run.CredentialSnapshot__c ||
+                DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
+                throw error('Configuração do target alterada.');
+            return readLiveSummary(run);
+        }catch(Exception e){throw error('Atualização remota indisponível.');}
+    }
+    @TestVisible private static DTO_TestExecution__c readLiveRun(Id branchId,Id executionId) {
+        Id actor=UserInfo.getUserId();
+        if(executionId==null||executionId.getSObjectType()!=DTO_TestExecution__c.SObjectType)
+            throw error('Execução indisponível.');
+        List<DTO_TestExecution__c> allowed=[
+            SELECT Id FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
+            AND OwnerId=:actor WITH USER_MODE LIMIT 1
+        ];
+        if(allowed.isEmpty())throw error('Execução indisponível.');
+        return [
+            SELECT Id,State__c,Target__c,RemoteJobId__c,RunResultId__c,CredentialSnapshot__c,
+                OrgIdSnapshot__c,MethodsCompleted__c,SnapshotManifest__c
+            FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
+            AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
+        ];
+    }
+    private static Datetime remoteDatetime(Object value) {
+        if(value==null)return null;
+        try{return (Datetime)JSON.deserialize(JSON.serialize(value),Datetime.class);}
+        catch(Exception ignored){return null;}
+    }
+    @TestVisible private static Long remoteDuration(Object startValue,Object endValue) {
+        Datetime started=remoteDatetime(startValue),ended=remoteDatetime(endValue);
+        return started!=null&&ended!=null&&ended>=started?ended.getTime()-started.getTime():null;
+    }
+    @TestVisible private static Map<String,Object> archivedTiming(DTO_TestExecution__c run) {
+        try {
+            if(!DTO_ResultArchive.isComplete(run))return null;
+            Map<String,Object> page=DTO_ResultArchive.readPage(run,null);
+            Long duration=remoteDuration(page.get('startTime'),page.get('endTime'));
+            if(duration!=null)return new Map<String,Object>{'available'=>true,'source'=>'Archive','remoteDurationMs'=>duration};
+        }catch(Exception ignored){}
+        return null;
+    }
+    private static Decimal liveCount(Object value) {
+        if(value==null)return null;
+        try {
+            Decimal n=Decimal.valueOf(String.valueOf(value));
+            return n>=0&&n<=999999999&&n==n.setScale(0)?n:null;
+        }catch(Exception ignored){return null;}
+    }
+    @TestVisible private static Map<String,Object> readLiveSummary(DTO_TestExecution__c run) {
+        if(!DTO_TestRunner.validCredential(run.CredentialSnapshot__c)||
+            !safeRemoteId(run.RemoteJobId__c)||!run.RemoteJobId__c.startsWith('707'))
+            throw error('Identificador de execução inválido.');
+        String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
+        if(kind!='sandbox'&&kind!='Developer Edition')throw error('Tipo de target não autorizado.');
+        List<Object> rows=detailQuery(run,
+            'SELECT Id, Status, MethodsEnqueued, MethodsCompleted, MethodsFailed, StartTime, EndTime FROM ApexTestRunResult WHERE AsyncApexJobId = \''
+            +run.RemoteJobId__c+'\' LIMIT 2');
+        if(rows.isEmpty())return new Map<String,Object>{'available'=>false};
+        if(rows.size()!=1)throw error('Resumo remoto ambíguo.');
+        Map<String,Object> summary=(Map<String,Object>)rows[0];
+        String resultId=(String)summary.get('Id');
+        if(!safeRemoteId(resultId)||(!String.isBlank(run.RunResultId__c)&&Id.valueOf(resultId)!=Id.valueOf(run.RunResultId__c)))
+            throw error('Identidade do resultado remoto divergente.');
+        String status=(String)summary.get('Status');
+        Set<String> statuses=new Set<String>{'Queued','Preparing','Holding','Processing','Completed','Failed','Aborted'};
+        if(!statuses.contains(status))
+            throw error('Estado remoto não confirmado.');
+        Boolean ended=new Set<String>{'Completed','Failed','Aborted'}.contains(status);
+        Long duration=ended?remoteDuration(summary.get('StartTime'),summary.get('EndTime')):null;
+        Datetime started=remoteDatetime(summary.get('StartTime')),observed=System.now();
+        Long elapsed=status=='Processing'&&started!=null&&observed>=started?observed.getTime()-started.getTime():null;
+        return new Map<String,Object>{
+            'available'=>true,'source'=>'Remote','remoteState'=>status,'remoteDurationMs'=>duration,'elapsedMs'=>elapsed,
+            'enqueued'=>liveCount(summary.get('MethodsEnqueued')),'completed'=>liveCount(summary.get('MethodsCompleted')),
+            'failed'=>liveCount(summary.get('MethodsFailed'))
+        };
+    }
+
     private static String panelArchiveState(Object value) {
         Set<String> allowed=new Set<String>{'NotArchived','Collecting','Complete','Incomplete','Paused','Failed'};
         String state=String.valueOf(value);
