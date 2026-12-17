@@ -42,7 +42,7 @@
                         <div class="kpis">
                             <div class="kpi"><span class="muted">Métodos</span><strong class="value">{completedText}</strong></div>
                             <div class="kpi"><span class="muted">Falhas</span><strong class={summaryFailureClass}>{failedText}</strong></div>
-                            <div class="kpi"><span class="muted">Tempo remoto</span><strong class="value unavailable">Indisponível</strong></div>
+                            <div class="kpi"><span class="muted">Tempo remoto</span><strong class={durationClass}>{durationText}</strong></div>
                         </div>
                         <p class="green archive-summary">{archiveSummary}</p>
                         <button type="button" class="steps-toggle" onclick={toggleSteps} aria-expanded={stepsOpen}>{stepsLabel}</button>

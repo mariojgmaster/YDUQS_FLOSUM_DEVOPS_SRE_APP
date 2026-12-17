@@ -421,6 +421,8 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
             try {DTO_ExecutionController.branchPanelState(null,null);System.assert(false);}
             catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
+            try {DTO_ExecutionController.branchLiveProgress(null,null);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
         }
     }
     @IsTest(SeeAllData=true) static void branchLauncherProjectsOnlyOwnScopedRuns() {
@@ -442,6 +444,9 @@ private class DTO_ExecutionControllerTest {
             System.assertEquals(false,payload.containsKey('SnapshotManifest__c'));
             System.assertEquals(false,payload.containsKey('CredentialSnapshot__c'));
             System.assertNotEquals(null,DTO_ExecutionController.branchPanelState(branch,null));
+            System.assertEquals(false,DTO_ExecutionController.branchLiveProgress(branch,run.Id).get('available'));
+            try {DTO_ExecutionController.branchLiveProgress(other,run.Id);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Execução'));}
             try {DTO_ExecutionController.branchPanelState(other,run.Id);System.assert(false);}
             catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Execução'));}
             try {DTO_ExecutionController.branchPanelState(branch,other);System.assert(false);}
@@ -468,5 +473,68 @@ private class DTO_ExecutionControllerTest {
         Test.setMock(HttpCalloutMock.class,new PanelIdentityMock(false));
         try {DTO_ExecutionController.verifyExecutionOrg(draft);System.assert(false);}
         catch(AuraHandledException ex){System.assert(ex.getMessage().contains('bloqueada'));}
+    }
+    private class LiveProgressMock implements HttpCalloutMock {
+        String status;Integer done;Boolean wrongOrg;Boolean empty;
+        LiveProgressMock(String status,Integer done,Boolean wrongOrg,Boolean empty) {
+            this.status=status;this.done=done;this.wrongOrg=wrongOrg;this.empty=empty;
+        }
+        public HttpResponse respond(HttpRequest req){
+            System.assertEquals('GET',req.getMethod(),'Live monitor must never submit or mutate remote jobs.');
+            String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
+            HttpResponse result=new HttpResponse();result.setStatusCode(200);
+            if(url.contains('FROM Organization')){
+                result.setBody(JSON.serialize(new Map<String,Object>{'records'=>new List<Object>{
+                    new Map<String,Object>{'Id'=>wrongOrg?'00D000000000002':'00D000000000001','IsSandbox'=>true,'OrganizationType'=>'Enterprise Edition'}
+                }}));
+            }else{
+                System.assert(url.contains('FROM ApexTestRunResult'));
+                System.assert(url.contains('AsyncApexJobId = \'707000000000001\''));
+                List<Object> data=new List<Object>();
+                if(!empty)data.add(new Map<String,Object>{'Id'=>'05m000000000001','Status'=>status,
+                    'MethodsEnqueued'=>32,'MethodsCompleted'=>done,'MethodsFailed'=>0,
+                    'StartTime'=>'2026-01-01T00:00:00.000+0000','EndTime'=>status=='Completed'?'2026-01-01T00:00:08.250+0000':null});
+                result.setBody(JSON.serialize(new Map<String,Object>{'done'=>true,'records'=>data}));
+            }
+            return result;
+        }
+    }
+    @IsTest static void liveProgressQueriesRemoteWithoutDmlAndReturnsConfirmedCounts(){
+        DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Queued',RemoteJobId__c='707000000000001',
+            CredentialSnapshot__c='DTO_Test',OrgIdSnapshot__c=DTO_TestRunner.canonicalOrg('00D000000000001'));
+        Integer dml=Limits.getDmlStatements();
+        Test.setMock(HttpCalloutMock.class,new LiveProgressMock('Processing',12,false,false));
+        Map<String,Object> first=DTO_ExecutionController.readLiveSummary(run);
+        System.assertEquals('Processing',first.get('remoteState'));
+        System.assertEquals(12,first.get('completed'));
+        System.assertEquals(32,first.get('enqueued'));
+        System.assertNotEquals(null,first.get('elapsedMs'));
+        System.assertEquals(null,first.get('remoteDurationMs'));
+        Test.setMock(HttpCalloutMock.class,new LiveProgressMock('Completed',32,false,false));
+        Map<String,Object> last=DTO_ExecutionController.readLiveSummary(run);
+        System.assertEquals('Completed',last.get('remoteState'));
+        System.assertEquals(8250L,last.get('remoteDurationMs'));
+        System.assertEquals('Queued',run.State__c);
+        System.assertEquals(dml,Limits.getDmlStatements());
+        Test.setMock(HttpCalloutMock.class,new LiveProgressMock('Queued',0,false,true));
+        System.assertEquals(false,DTO_ExecutionController.readLiveSummary(run).get('available'));
+        Test.setMock(HttpCalloutMock.class,new LiveProgressMock('Processing',1,true,false));
+        try{DTO_ExecutionController.readLiveSummary(run);System.assert(false);}
+        catch(DTO_ConnectionController.ConnectionException e){System.assertNotEquals(null,e.getMessage());}
+    }
+    @IsTest static void archivedRunRecoversActualRemoteTimeWithoutCallout(){
+        System.runAs(operator()){
+            DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Passed',MethodsCompleted__c=1,MethodsEnqueued__c=1,MethodsFailed__c=0);
+            insert as system run;archiveFixture(run,'Pass');
+            DTO_TestExecution__c owned=DTO_ExecutionController.readLiveRun(null,run.Id);
+            Integer callouts=Limits.getCallouts();
+            Map<String,Object> timing=DTO_ExecutionController.archivedTiming(owned);
+            System.assertEquals('Archive',timing.get('source'));
+            System.assertEquals(3000L,timing.get('remoteDurationMs'));
+            System.assertEquals(callouts,Limits.getCallouts());
+            System.assertEquals(null,DTO_ExecutionController.remoteDuration('2026-01-01T00:00:05Z','2026-01-01T00:00:03Z'));
+            System.assertEquals(null,DTO_ExecutionController.remoteDuration(null,'2026-01-01T00:00:03Z'));
+            System.assertEquals(null,DTO_ExecutionController.remoteDuration('invalid','2026-01-01T00:00:03Z'));
+        }
     }
 }
