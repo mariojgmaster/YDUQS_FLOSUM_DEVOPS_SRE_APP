@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types><members>DTO_ExecutionController</members><members>DTO_ExecutionControllerTest</members><members>DTO_ResultArchive</members><members>DTO_ResultArchiveTest</members><name>ApexClass</name></types>
+    <types><members>DTO_TestExecution__c.SnapshotManifest__c</members><name>CustomField</name></types>
+    <types><members>dtoConnectionPanel</members><name>LightningComponentBundle</name></types>
+    <version>67.0</version>
+</Package>

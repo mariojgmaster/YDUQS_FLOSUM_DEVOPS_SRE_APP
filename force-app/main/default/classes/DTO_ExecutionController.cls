@@ -122,6 +122,26 @@ public with sharing class DTO_ExecutionController {
 
     @AuraEnabled
     public static Map<String,Object> executionDetails(Id branchId, Id executionId, String afterId) {
+        DTO_TestExecution__c run = getDetailRun(branchId,executionId);
+        if (DTO_ResultArchive.isComplete(run)) {
+            try { return DTO_ResultArchive.readPage(run,afterId); }
+            catch (Exception e) { throw error('Snapshot indisponível ou integridade não confirmada.'); }
+        }
+        Map<String,Object> result=remoteDetailsForArchive(run,afterId);
+        result.put('source','Remote');
+        return result;
+    }
+    @AuraEnabled
+    public static Map<String,Object> archiveStatus(Id branchId,Id executionId) {
+        return DTO_ResultArchive.status(getDetailRun(branchId,executionId));
+    }
+    @AuraEnabled
+    public static Map<String,Object> archiveExecution(Id branchId,Id executionId) {
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        return DTO_ResultArchive.begin(run.Id);
+    }
+    // Internal entry point, never Aura-exposed. Same owner/branch checks as the UI.
+    public static DTO_TestExecution__c getDetailRun(Id branchId,Id executionId) {
         authorize();
         verifyBranch(branchId);
         Id actor=UserInfo.getUserId();
@@ -131,8 +151,8 @@ public with sharing class DTO_ExecutionController {
         ];
         if (accessible.isEmpty()) throw error('Execução indisponível.');
         DTO_TestExecution__c run = [
-            SELECT Id, Target__c, State__c, RemoteJobId__c, RunResultId__c,
-                CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c
+            SELECT Id, OwnerId, Branch__c, Target__c, State__c, RemoteJobId__c, RunResultId__c,
+                CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c, SnapshotManifest__c
             FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
             AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
         ];
@@ -140,6 +160,9 @@ public with sharing class DTO_ExecutionController {
         if (!terminalStates.contains(run.State__c)) {
             throw error('Detalhes disponíveis apenas após a conclusão remota.');
         }
+        return run;
+    }
+    public static Map<String,Object> remoteDetailsForArchive(DTO_TestExecution__c run,String afterId) {
         DTO_TestTarget__c target=loadTarget(run.Target__c);
         try {
             if (target.Organization__r==null || target.NamedCredential__c!=run.CredentialSnapshot__c ||

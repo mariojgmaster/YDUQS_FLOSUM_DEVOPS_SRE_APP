@@ -2,6 +2,8 @@ import { createElement } from 'lwc';
 import Component from 'c/dtoConnectionPanel';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import archiveStatus from '@salesforce/apex/DTO_ExecutionController.archiveStatus';
+import archiveExecution from '@salesforce/apex/DTO_ExecutionController.archiveExecution';
 import executionDetails from '@salesforce/apex/DTO_ExecutionController.executionDetails';
 import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
 import regressionAvailable from '@salesforce/apex/DTO_ExecutionController.regressionAvailable';
@@ -9,6 +11,8 @@ import startTest from '@salesforce/apex/DTO_ExecutionController.startTest';
 import listExecutions from '@salesforce/apex/DTO_ExecutionController.listExecutions';
 jest.mock('@salesforce/apex/DTO_ConnectionController.listTargets',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ConnectionController.testConnection',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.archiveStatus',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.archiveExecution',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.executionDetails',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.startExecution',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.regressionAvailable',()=>({default:jest.fn()}),{virtual:true});
@@ -20,7 +24,7 @@ function mount(){const e=createElement('c-dto-connection-panel',{is:Component});
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
 function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
 describe('DTO connectivity and runner',()=>{
- beforeEach(()=>{jest.clearAllMocks();regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
+ beforeEach(()=>{jest.clearAllMocks();archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
  it('requires a target and probes only on click',async()=>{
   const e=mount();await flush();expect(testConnection).not.toHaveBeenCalled();
@@ -69,5 +73,15 @@ describe('DTO connectivity and runner',()=>{
   button(e,'Próxima').click();await flush();
   expect(executionDetails).toHaveBeenLastCalledWith({branchId:'branch1',executionId:'r1',afterId:'one'});
   expect(e.shadowRoot.textContent).toContain('ExampleTest.test2');
+ });
+ it('archives only after explicit click',async()=>{
+  listExecutions.mockResolvedValue([{Id:'r1',Name:'DTO-000001',State__c:'Passed',RemoteJobId__c:'707job',MethodsCompleted__c:32}]);
+  executionDetails.mockResolvedValue({items:[],source:'Remote'});
+  archiveExecution.mockResolvedValue({state:'Collecting',count:0,pages:0,expected:32});
+  const e=mount();await flush();button(e,'Ver resultados').click();await flush();
+  expect(archiveExecution).not.toHaveBeenCalled();
+  button(e,'Arquivar resultados').click();await flush();
+  expect(archiveExecution).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1'});
+  expect(e.shadowRoot.textContent).toContain('Arquivando');
  });
 });

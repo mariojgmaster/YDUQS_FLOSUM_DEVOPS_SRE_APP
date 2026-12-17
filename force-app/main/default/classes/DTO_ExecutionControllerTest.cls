@@ -177,4 +177,12 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+    @IsTest static void archiveEndpointsRequireAccessibleBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.archiveStatus(null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.archiveExecution(null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }
