@@ -148,33 +148,61 @@ private class DTO_ConnectionControllerTest {
         System.assertEquals(false,DTO_ConnectionController.probeResult('sandbox',false).get('executionEligible'));
         System.assertEquals(true,DTO_ConnectionController.probeResult('Developer Edition',true).get('executionEligible'));
     }
-    @IsTest(SeeAllData=true) static void managesTargetAgainstVisibleFlosumOrganization(){
+    private static Flosum__Organisation__c visibleOrganization(){
+        // Sandbox fixture only: read a visible managed record, never write it.
+        List<Flosum__Organisation__c> orgs=[SELECT Id,Name,Flosum__Organisation_ID__c FROM Flosum__Organisation__c
+            WHERE Flosum__Organisation_ID__c!=null WITH USER_MODE ORDER BY Id LIMIT 200];
+        for(Flosum__Organisation__c candidate:orgs){
+            try{DTO_TestRunner.canonicalOrg(candidate.Flosum__Organisation_ID__c);return candidate;}catch(Exception ignored){}
+        }
+        System.assert(false,'I6_REQUIRES_VISIBLE_FLOSUM_ORG');return null;
+    }
+    @IsTest(SeeAllData=true) static void searchesVisibleFlosumOrganization(){
         System.runAs(adminActor()){
-            // Read only an existing authorized Flosum org. DTO test DML rolls back.
-            List<Flosum__Organisation__c> orgs=[SELECT Id,Name,Flosum__Organisation_ID__c FROM Flosum__Organisation__c
-                WHERE Flosum__Organisation_ID__c!=null WITH USER_MODE ORDER BY Id LIMIT 200];
-            Flosum__Organisation__c org;
-            for(Flosum__Organisation__c candidate:orgs){
-                try{DTO_TestRunner.canonicalOrg(candidate.Flosum__Organisation_ID__c);org=candidate;break;}catch(Exception ignored){}
-            }
-            System.assertNotEquals(null,org,'I6_REQUIRES_VISIBLE_FLOSUM_ORG');
+            Flosum__Organisation__c org=visibleOrganization();
             System.assertNotEquals(null,DTO_ConnectionController.searchManagedOrganizations(org.Name));
+        }
+    }
+    @IsTest(SeeAllData=true) static void createsManagedTargetWithNativePermissions(){
+        System.runAs(adminActor()){
+            Flosum__Organisation__c org=visibleOrganization();
             Id id=DTO_ConnectionController.saveManagedTarget(null,'DTO I6 fixture',org.Id,'DTO_Test',true,null);
-            DTO_TestTarget__c t=[SELECT Id,Name,Enabled__c,LastModifiedDate FROM DTO_TestTarget__c WHERE Id=:id WITH USER_MODE];
-            try{DTO_ConnectionController.saveManagedTarget(id,'DTO I6 conflict',org.Id,'DTO_Test',false,t.LastModifiedDate.addSeconds(-5));System.assert(false);}
+            DTO_TestTarget__c t=[SELECT Id,Name,Enabled__c,Organization__c,NamedCredential__c FROM DTO_TestTarget__c WHERE Id=:id WITH USER_MODE];
+            System.assertEquals('DTO I6 fixture',t.Name);System.assertEquals(true,t.Enabled__c);
+            System.assertEquals(org.Id,t.Organization__c);System.assertEquals('DTO_Test',t.NamedCredential__c);
+        }
+    }
+    @IsTest(SeeAllData=true) static void rejectsStaleManagedTargetVersion(){
+        System.runAs(adminActor()){
+            Flosum__Organisation__c org=visibleOrganization();
+            DTO_TestTarget__c t=new DTO_TestTarget__c(Name='DTO I6 fixture',Organization__c=org.Id,Enabled__c=true,NamedCredential__c='DTO_Test');insert as system t;
+            t=[SELECT Id,LastModifiedDate FROM DTO_TestTarget__c WHERE Id=:t.Id WITH USER_MODE];
+            try{DTO_ConnectionController.saveManagedTarget(t.Id,'DTO I6 conflict',org.Id,'DTO_Test',false,t.LastModifiedDate.addSeconds(-5));System.assert(false);}
             catch(AuraHandledException e){System.assert(e.getMessage().contains('alterado'));}
-            System.assertEquals(id,DTO_ConnectionController.saveManagedTarget(id,'DTO I6 updated',org.Id,'DTO_Test',false,t.LastModifiedDate));
-            t=[SELECT Id,Name,Enabled__c,LastModifiedDate FROM DTO_TestTarget__c WHERE Id=:id WITH USER_MODE];
+        }
+    }
+    @IsTest(SeeAllData=true) static void updatesAndDisablesManagedTargetWithNativePermissions(){
+        System.runAs(adminActor()){
+            Flosum__Organisation__c org=visibleOrganization();
+            DTO_TestTarget__c t=new DTO_TestTarget__c(Name='DTO I6 fixture',Organization__c=org.Id,Enabled__c=true,NamedCredential__c='DTO_Test');insert as system t;
+            t=[SELECT Id,LastModifiedDate FROM DTO_TestTarget__c WHERE Id=:t.Id WITH USER_MODE];
+            System.assertEquals(t.Id,DTO_ConnectionController.saveManagedTarget(t.Id,'DTO I6 updated',org.Id,'DTO_Test',false,t.LastModifiedDate));
+            t=[SELECT Id,Name,Enabled__c FROM DTO_TestTarget__c WHERE Id=:t.Id WITH USER_MODE];
             System.assertEquals(false,t.Enabled__c);System.assertEquals('DTO I6 updated',t.Name);
-            RemoteMock mock=new RemoteMock(org.Flosum__Organisation_ID__c,200,true);
-            Test.setMock(HttpCalloutMock.class,mock);
-            Map<String,Object> result=DTO_ConnectionController.probeManagedTarget(id);
-            System.assertEquals(true,result.get('connected'));
-            System.assertEquals(false,result.get('executionEligible'));
-            System.assertEquals(2,mock.calls);
-            try{DTO_ConnectionController.testConnection(id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('inativo'));}
+            try{DTO_ConnectionController.testConnection(t.Id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('inativo'));}
+        }
+    }
+    @IsTest(SeeAllData=true) static void probesInactiveTargetWithoutAuthorizingExecution(){
+        System.runAs(adminActor()){
+            Flosum__Organisation__c org=visibleOrganization();
+            DTO_TestTarget__c t=new DTO_TestTarget__c(Name='DTO I6 probe fixture',Organization__c=org.Id,Enabled__c=false,NamedCredential__c='DTO_Test');insert as system t;
+            Test.startTest();
+            RemoteMock mock=new RemoteMock(org.Flosum__Organisation_ID__c,200,true);Test.setMock(HttpCalloutMock.class,mock);
+            Map<String,Object> result=DTO_ConnectionController.probeManagedTarget(t.Id);
+            System.assertEquals(true,result.get('connected'));System.assertEquals(false,result.get('executionEligible'));System.assertEquals(2,mock.calls);
             mock=new RemoteMock(org.Flosum__Organisation_ID__c,403,true);Test.setMock(HttpCalloutMock.class,mock);
-            try{DTO_ConnectionController.probeManagedTarget(id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('403'));}
+            try{DTO_ConnectionController.probeManagedTarget(t.Id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('403'));}
+            Test.stopTest();
         }
     }
     @IsTest static void operatorCannotMutateAndNoDtoCannotRead(){
