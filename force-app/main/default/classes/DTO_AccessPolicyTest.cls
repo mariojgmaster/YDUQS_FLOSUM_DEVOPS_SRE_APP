@@ -23,39 +23,6 @@ private with sharing class DTO_AccessPolicyTest {
         return profiles[0].Id;
     }
 
-    // Actual profile permissions, not a profile name or an assumption about
-    // managed-package installation defaults. Synthetic actors receive no
-    // Branch permission except the explicit test-only grant.
-    private static Id restrictedProfile() {
-        List<Profile> candidates=[
-            SELECT Id,Name FROM Profile WHERE UserLicense.Name='Salesforce'
-            AND PermissionsViewAllData=false AND PermissionsModifyAllData=false
-            WITH SYSTEM_MODE ORDER BY Name
-        ];
-        Set<Id> profileIds=new Set<Id>();
-        for(Profile profile:candidates) profileIds.add(profile.Id);
-        Map<Id,Id> profileBySet=new Map<Id,Id>();
-        for(PermissionSet ps:[
-            SELECT Id,ProfileId FROM PermissionSet WHERE IsOwnedByProfile=true
-            AND ProfileId IN :profileIds WITH SYSTEM_MODE
-        ]) profileBySet.put(ps.Id,ps.ProfileId);
-        Set<Id> disqualified=new Set<Id>();
-        Set<Id> psIds=profileBySet.keySet();
-        Set<String> relevant=new Set<String>{'Flosum__Branch__c','DTO_TestExecution__c','DTO_SnapshotPage__c'};
-        for(ObjectPermissions op:[
-            SELECT ParentId,SObjectType,PermissionsRead,PermissionsViewAllRecords,PermissionsModifyAllRecords
-            FROM ObjectPermissions WHERE ParentId IN :psIds AND SObjectType IN :relevant WITH SYSTEM_MODE
-        ]) {
-            if ((op.SObjectType=='Flosum__Branch__c' && op.PermissionsRead) ||
-                (op.SObjectType=='DTO_SnapshotPage__c' && op.PermissionsRead) ||
-                (op.SObjectType=='DTO_TestExecution__c' && (op.PermissionsViewAllRecords||op.PermissionsModifyAllRecords)))
-                disqualified.add(profileBySet.get(op.ParentId));
-        }
-        for(Profile profile:candidates)
-            if(!disqualified.contains(profile.Id)) return profile.Id;
-        System.assert(false,'I1C_NO_RESTRICTED_PROFILE');
-        return null;
-    }
     private static User fixture(String tag,Id profileId,String unique) {
         return new User(
             Alias='dto'+tag,LastName='DTO branch test '+tag,
@@ -114,8 +81,8 @@ private with sharing class DTO_AccessPolicyTest {
         catch(DTO_SnapshotPageStore.SnapshotException e) { denied=true; System.assertEquals('DTO_ACCESS_DENIED',e.getMessage()); }
         System.assert(denied,'I1C_SNAPSHOT_DENIED');
     }
-    @IsTest(SeeAllData=true) static void stage01AuthorizedCrossUserAndRevocation() {
-        Id profileId=restrictedProfile();
+    @IsTest(SeeAllData=true) static void stage01AuthorizedCrossUserAndNativeMatrix() {
+        Id profileId=ordinaryProfile();
         String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
         List<User> users=new List<User>();
         for (String tag : new List<String>{'a','b','c','d','e'}) users.add(fixture(tag,profileId,unique));
@@ -177,21 +144,53 @@ private with sharing class DTO_AccessPolicyTest {
             catch(DTO_SnapshotPageStore.SnapshotException e) { denied=true; }
             System.assert(denied,'I1C_WRITE_OWNER_ONLY');
         }
-        System.assertEquals(false,nativeBranch(users[2],branch.Id),'I1C_C_BRANCH_NATIVE_DENIED');
-        System.assertEquals(false,nativeBranch(users[3],branch.Id),'I1C_ADMIN_BRANCH_NATIVE_DENIED');
-        for (Integer i=2;i<5;i++) {
-            System.runAs(users[i]) { requireDenied(branch.Id,runId,hash); }
+        // C and Admin: authorize exactly as native Flosum authorizes, not as
+        // an assumed profile policy. If sharing/CRUD already grants access,
+        // they are actually authorized and must not be called a denial.
+        for (Integer i=2;i<4;i++) {
+            Boolean nativeAllowed=nativeBranch(users[i],branch.Id);
+            System.runAs(users[i]) {
+                System.assert(DTO_AccessPolicy.canOperate());
+                if (nativeAllowed) {
+                    System.assertEquals(runId,DTO_AccessPolicy.readSummary(branch.Id,runId).Id);
+                    System.assertEquals(1,DTO_AccessPolicy.listSummaries(branch.Id,null).size());
+                    System.assertEquals(data.toString(),DTO_SnapshotPageStore.readPage(branch.Id,runId,'Methods',0,hash).toString());
+                } else requireDenied(branch.Id,runId,hash);
+            }
         }
-        // Revoke the actual native access used by B. For public Branch OWD
-        // object CRUD is the revocable gate; otherwise remove synthetic sharing.
+        System.runAs(users[4]) {
+            System.assertEquals(false,DTO_AccessPolicy.canOperate());
+            requireDenied(branch.Id,runId,hash);
+        }
+        // Deliberately missing typed Branch: positive DTO user still cannot
+        // obtain any row, page or list outside a visible Branch.
+        Id absent=Id.valueOf(Flosum__Branch__c.SObjectType.getDescribe().getKeyPrefix()+'000000000001');
+        System.runAs(users[1]) {
+            Set<Id> allowed=DTO_AccessPolicy.visibleBranches(new Set<Id>{branch.Id,absent});
+            System.assertEquals(new Set<Id>{branch.Id},allowed);
+            requireDenied(absent,runId,hash);
+        }
+        // Remove the specific grant created for B. If baseline native access
+        // remains, the grant removal is not a true revocation: verify the
+        // policy still matches native access and do not assert otherwise.
         if (share != null) {
             System.runAs(adminActor) { delete as system share; }
         } else {
             PermissionSetAssignment branchGrant=assignments[5];
             System.runAs(adminActor) { delete as system branchGrant; }
         }
+        Boolean afterGrantRemoval=nativeBranch(users[1],branch.Id);
         System.runAs(users[1]) {
             System.assert(DTO_AccessPolicy.canOperate(),'I1C_B_STILL_DTO');
+            if (afterGrantRemoval) System.assertEquals(runId,DTO_AccessPolicy.readSummary(branch.Id,runId).Id);
+            else requireDenied(branch.Id,runId,hash);
+        }
+        // Explicit DTO capability revocation in the test; even when Branch
+        // remains visible natively, no subsequent DTO read may succeed.
+        PermissionSetAssignment dtoGrant=assignments[1];
+        System.runAs(adminActor) { delete as system dtoGrant; }
+        System.runAs(users[1]) {
+            System.assertEquals(false,DTO_AccessPolicy.canOperate(),'I1C_DTO_REVOKED');
             requireDenied(branch.Id,runId,hash);
         }
     }
