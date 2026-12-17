@@ -1,0 +1,31 @@
+# DTO 0.4.0-I1a — Prova de acesso a armazenamento privado
+
+Status: preparado para validação Salesforce via dry-run, não homologado.  
+Base: DTO 0.3.0 e SPEC-009, etapa I1.  
+Escopo do pacote: somente a classe de teste DTO_AccessSpikeTest. **Não é funcionalidade de produção e não deve ser implantada isoladamente.** Nenhuma alteração em runner, arquivos reais, Flosum, OWD, Profile, Permission Set, Custom Permission, credencial ou UI.
+
+## Decisão de arquitetura pendente
+
+O lookup Branch__c de DTO_TestExecution__c não transfere automaticamente o sharing da Branch. O registro é Private. Os snapshots foram gravados como arquivos privados, não compartilhados mediante um link à Branch, com manifesto interno contendo identificação de versão e SHA-256. O legado restringe consultas por OwnerId e CreatedById do leitor.
+
+Não usar compartilhamento público, View All/Modify All, Query All Files, nem simplesmente vincular arquivos de resultados diretamente à Branch: usuários Flosum sem DTO poderiam obter dados que não estão autorizados para consultar pelo App. Investigar leitura mediada de armazenamento privado com elevação mínima, condicionada a DTO_Operate, autorização nativa USER_MODE da Branch a cada consulta, validação dos IDs, CRUD/FLS/projeção, manifesto e integridade. A prova abaixo não é a implementação dessa elevação no produto.
+
+A API 67 torna USER_MODE a opção segura por padrão; toda consulta elevada deve ser explícita e limitada. A documentação de Salesforce Files alerta para diferenças de visibilidade no ContentVersion. A leitura explícita em SYSTEM_MODE de uma versão privada de outro proprietário por um usuário comum é hipótese a provar, não garantia.
+
+## Prova S1 — registro e arquivo privados
+- Executar exclusivamente em DevSreFeat por PLAN/dry-run padrão existente, sem DEPLOY (pacote dto-040-i1-spike).
+- Classe @IsTest sem SeeAllData, sem endpoint, sem callouts, sem DML em objeto gerenciado.
+- Usuários sintéticos A/B com perfil Salesforce não elevado e DTO_Test_Operator; C sem DTO. DML de fixtures é transacional e revertida pelo teste. A e B possuem mesmo perfil e sem função atribuída.
+- A cria registro e versão privada sintéticos usando o padrão de arquivo da release; B verifica que consegue consultar os próprios registros e arquivo (controle positivo).
+- B deve receber 0 registros/arquivos de A em USER_MODE e recuperar exatamente a fixture em SYSTEM_MODE/without sharing (consultas internas, fixadas ao ID daquele teste). Revalidar ausência de acesso nativo após leitura; C não possui DTO_Operate e endpoint legado nega operação.
+- O teste não valida autorização positiva por Branch, compartilhamento no App, associação de manifesto, revogação de acesso a uma Branch real, nem comportamento de Files legados de todos os owners. Isso será S2, após escolha de arquitetura. Não criar novas Branches Flosum em teste unitário sem verificar regras/tipo/automação de pacote.
+
+## Condições de passagem
+S1: dry-run deve confirmar teste aprovado e nenhuma alteração persistente. Se ocorrer SPIKE_SETUP_* avaliar fixture/licença/perfil; se SPIKE_NATIVE_* avaliar privacidade real do objeto/arquivo antes de prosseguir; se SPIKE_MEDIATED_FILE_UNAVAILABLE ou exceção de acesso, bloquear arquitetura mediada e investigar alternativa de compartilhamento nativo com revogação. Não conceder Query All Files ou privilégio global para forçar aprovação.
+
+S2 (incremento posterior): serviço autorizado para Branch e arquivo, sem método público que aceite ContentVersion ID; revalidação a cada leitura, regra Admin/RM, target remoto separado de acesso histórico, manifesto fixado na execução e hash/cursor/contagem verificados. Provar em sandbox A/B mesma Branch, C/D sem Branch (inclusive Admin), revogação, manipulação de IDs e nenhuma alteração de acesso fora do App. Reutilizar snapshots existentes sem migrá-los ou alterar compartilhamento. Preservar PS local de credenciais e reconciliar delta aditivo de DTO_Test_Admin/Operator antes de qualquer mutação.
+
+## Operação e evidência
+Catálogo confiável: config/salesforce-devops/catalog.json. Reutilizar SDOA PLAN existente com pacote fechado, somente após revisão do Git/CI. GitHub Environment da sandbox já cadastrado; não recriar ECA/JWT. Não verificar nem imprimir segredo. Repositório público: guardar só status sanitizado e resultados de testes; nunca publicar IDs de registros, donos, arquivos, payloads ou dados reais. Não criar workflow novo nem rerun automático.
+
+Referências: https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-keywords-sharing.html ; https://developer.salesforce.com/docs/platform/apex-ref/references/apex-ref/apex-class-system-accesslevel.html ; https://developer.salesforce.com/docs/platform/object-reference/references/standard-objects/object-contentversion.html .
