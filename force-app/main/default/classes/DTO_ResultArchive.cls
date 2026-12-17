@@ -3,8 +3,20 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
     private static final Integer MAX_PAGE_BYTES=2000000;
     private Id executionId;
     private Id branchId;
+    private String lease;
     private class ArchiveException extends Exception {}
-    public DTO_ResultArchive(Id executionId,Id branchId){this.executionId=executionId;this.branchId=branchId;}
+    private DTO_ResultArchive(Id executionId,Id branchId,String lease){
+        this.executionId=executionId;this.branchId=branchId;this.lease=lease;
+    }
+    private static void enqueue(DTO_TestExecution__c run,Map<String,Object> m){
+        String token=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
+        Id jobId=System.enqueueJob(new DTO_ResultArchive(run.Id,run.Branch__c,token));
+        m.put('lease',token);
+        m.put('job',jobId==null?null:String.valueOf(jobId));
+    }
+    @TestVisible private static Boolean ownsLease(Map<String,Object> m,String token){
+        return state(m)=='Collecting'&&!String.isBlank(token)&&same((String)m.get('lease'),token);
+    }
 
     private static Map<String,Object> manifest(DTO_TestExecution__c run){
         if(String.isBlank(run.SnapshotManifest__c)) return new Map<String,Object>{
@@ -45,8 +57,8 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             }
         }
         if(String.isBlank(run.RemoteJobId__c)||run.MethodsCompleted__c==null) throw new ArchiveException('Resultado remoto não confirmado.');
-        Id jobId=System.enqueueJob(new DTO_ResultArchive(run.Id,run.Branch__c));
-        m.put('state','Collecting');m.put('job',String.valueOf(jobId));m.put('message','Coleta solicitada.');
+        enqueue(run,m);
+        m.put('state','Collecting');m.put('message','Coleta solicitada.');
         save(run,m);
         return status(run);
     }
@@ -55,25 +67,23 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         return activeJobs.contains(status);
     }
     public void execute(QueueableContext context){
-        String jobId=String.valueOf(context.getJobId());
         Savepoint sp;
         try{
             DTO_TestExecution__c run=DTO_ExecutionController.getDetailRun(branchId,executionId);
             Map<String,Object> m=manifest(run);
-            if(state(m)!='Collecting'||!same((String)m.get('job'),jobId)) return;
+            if(!ownsLease(m,lease)) return;
             String cursor=(String)m.get('cursor');
             Map<String,Object> page=DTO_ExecutionController.remoteDetailsForArchive(run,cursor);
             DTO_TestExecution__c current=owned(executionId,true);
             m=manifest(current);
-            if(state(m)!='Collecting'||!same((String)m.get('job'),jobId)||!same((String)m.get('cursor'),cursor)) return;
+            if(!ownsLease(m,lease)||!same((String)m.get('cursor'),cursor)) return;
             sp=Database.setSavepoint();
             appendPage(current,m,page,cursor);
             if(state(m)=='Collecting'){
                 if(Test.isRunningTest() || (AsyncInfo.hasMaxStackDepth() && AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth())){
-                    m.put('state','Paused');m.put('job',null);m.put('message','Coleta pausada entre páginas. Retome a coleta do snapshot.');
+                    m.put('state','Paused');m.put('job',null);m.put('lease',null);m.put('message','Coleta pausada entre páginas. Retome a coleta do snapshot.');
                 }else{
-                    Id nextJob=System.enqueueJob(new DTO_ResultArchive(executionId,branchId));
-                    m.put('job',String.valueOf(nextJob));
+                    enqueue(current,m);
                 }
             }
             save(current,m);
@@ -82,12 +92,12 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             try{
                 DTO_TestExecution__c current=owned(executionId,true);
                 Map<String,Object> m=manifest(current);
-                if(state(m)=='Collecting'&&same((String)m.get('job'),jobId)){
-                    m.put('state','Paused');m.put('job',null);
+                if(ownsLease(m,lease)){
+                    m.put('state','Paused');m.put('job',null);m.put('lease',null);
                     m.put('message','Coleta interrompida. Confira acesso, disponibilidade e armazenamento; retome sem repetir os testes.');
                     save(current,m);
                 }
-            }catch(Exception ignored){ /* No raw target data in logs. A stale job can be resumed. */ }
+            }catch(Exception ignored){ throw new ArchiveException('Não foi possível registrar a pausa; verifique o job local antes de retomar.'); }
         }
     }
     private static void save(DTO_TestExecution__c run,Map<String,Object> m){
@@ -116,10 +126,10 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             'cursor'=>cursor,'next'=>nextCursor,'count'=>items.size()});
         m.put('count',total);m.put('cursor',nextCursor);
         if(nextCursor==null){
-            m.put('state',total==expected?'Complete':'Incomplete');m.put('job',null);
+            m.put('state',total==expected?'Complete':'Incomplete');m.put('job',null);m.put('lease',null);
             m.put('message',total==expected?'Snapshot completo verificado.':'Contagem final divergente; arquivo parcial preservado.');
         }else if(pages(m).size()>=MAX_PAGES){
-            m.put('state','Incomplete');m.put('job',null);m.put('message','Limite de páginas atingido; arquivo parcial preservado.');
+            m.put('state','Incomplete');m.put('job',null);m.put('lease',null);m.put('message','Limite de páginas atingido; arquivo parcial preservado.');
         }else m.put('message','Arquivando resultados.');
     }
     public static Map<String,Object> readPage(DTO_TestExecution__c run,String cursor){

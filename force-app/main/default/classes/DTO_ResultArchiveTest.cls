@@ -56,11 +56,19 @@ private class DTO_ResultArchiveTest {
         System.assertEquals('NotArchived',DTO_ResultArchive.status(r).get('state'));
         Test.startTest();
         Integer beforeJobs=Limits.getQueueableJobs();
-        System.assertEquals('Collecting',DTO_ResultArchive.begin(r.Id).get('state'));
-        System.assertEquals(beforeJobs+1,Limits.getQueueableJobs());
+        System.assertEquals('Collecting',DTO_ResultArchive.begin(r.Id).get('state'),'DTO_ARCHIVE_ENQUEUE_STATE');
+        System.assertEquals(beforeJobs+1,Limits.getQueueableJobs(),'DTO_ARCHIVE_ENQUEUE_COUNT');
+        DTO_TestExecution__c pending=[SELECT SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:r.Id WITH SYSTEM_MODE];
+        Map<String,Object> stored=(Map<String,Object>)JSON.deserializeUntyped(pending.SnapshotManifest__c);
+        String token=(String)stored.get('lease');
+        System.assert(!String.isBlank(token),'DTO_ARCHIVE_LEASE_REQUIRED');
+        System.assert(DTO_ResultArchive.ownsLease(stored,token),'DTO_ARCHIVE_LEASE_MATCH');
+        System.assertEquals(false,DTO_ResultArchive.ownsLease(stored,'stale'),'DTO_ARCHIVE_LEASE_STALE');
         Test.stopTest();
         r=[SELECT Id,MethodsCompleted__c,SnapshotManifest__c FROM DTO_TestExecution__c WHERE Id=:r.Id WITH SYSTEM_MODE];
-        System.assertEquals('Paused',DTO_ResultArchive.status(r).get('state'));
+        System.assertEquals('Paused',DTO_ResultArchive.status(r).get('state'),'DTO_ARCHIVE_PAUSE_STATE');
+        Map<String,Object> paused=(Map<String,Object>)JSON.deserializeUntyped(r.SnapshotManifest__c);
+        System.assertEquals(false,DTO_ResultArchive.ownsLease(paused,token),'DTO_ARCHIVE_PAUSE_REVOKES_LEASE');
     }
     @IsTest static void recognizesActiveJobsWithoutDependingOnTestScheduler(){
         for(String status:new List<String>{'Holding','Queued','Preparing','Processing'})

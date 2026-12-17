@@ -15,3 +15,5 @@ Sem criação ou alteração de PS, credenciais ou configurações Flosum. Conte
 8. Confirmar ausência de novas atribuições e preservação do acesso de autenticação.
 
 A fila usa System.enqueueJob padrão. Caso a org central imponha limite de profundidade de encadeamento, a coleta pausa antes de ultrapassá-lo e permite retomada. O teste de estado ativo do job é isolado do agendador de testes; a duplicidade real continua sendo critério funcional.
+
+Correção do ciclo de fila: a identidade lógica de cada worker é um nonce aleatório persistido no manifesto, renovado a cada página ou retomada, independente de AsyncApexJob.Id. A documentação oficial Queueable informa que System.enqueueJob pode retornar null em teste. O ID do job continua utilizado para verificar atividade; o nonce impede processamento por workers obsoletos. Testes verificam enfileiramento, nonce válido/obsoleto e pausa real sem Branch. https://developer.salesforce.com/docs/platform/apex-ref/references/apex-ref/apex-class-system-queueable.html
