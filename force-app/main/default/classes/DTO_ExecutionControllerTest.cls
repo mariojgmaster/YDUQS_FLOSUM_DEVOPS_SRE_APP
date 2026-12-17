@@ -185,4 +185,66 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+
+    private class CoverageMock implements HttpCalloutMock {
+        Integer count; Boolean production; Boolean invalidCount; Boolean denied;
+        CoverageMock(Integer count,Boolean production,Boolean invalidCount,Boolean denied){
+            this.count=count;this.production=production;this.invalidCount=invalidCount;this.denied=denied;
+        }
+        public HttpResponse respond(HttpRequest req){
+            System.assertEquals('GET',req.getMethod());
+            String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
+            HttpResponse res=new HttpResponse();res.setStatusCode(200);
+            if(url.contains('FROM Organization')){
+                res.setBody(production?'{"records":[{"Id":"00D000000000001","IsSandbox":false,"OrganizationType":"Enterprise Edition"}]}':'{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            }else{
+                System.assert(url.contains('FROM ApexCodeCoverageAggregate'));
+                System.assert(url.contains('ORDER BY Id LIMIT 51'));
+                if(denied){res.setStatusCode(403);res.setBody('{}');return res;}
+                List<Object> rows=new List<Object>();
+                for(Integer i=1;i<=count;i++){
+                    rows.add(new Map<String,Object>{'Id'=>'715'+String.valueOf(i).leftPad(12,'0'),
+                        'ApexClassOrTriggerId'=>(i==2?'01q':'01p')+String.valueOf(i).leftPad(12,'0'),
+                        'ApexClassOrTrigger'=>new Map<String,Object>{'Name'=>'Component'+i},
+                        'NumLinesCovered'=>invalidCount?-1:i==2?0:8,'NumLinesUncovered'=>i==2?0:2});
+                }
+                res.setBody(JSON.serialize(new Map<String,Object>{'done'=>true,'records'=>rows}));
+            }
+            return res;
+        }
+    }
+    @IsTest static void readsAggregateCoverageWithBoundedPage(){
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(51,false,false,false));
+        Map<String,Object> result=DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);
+        List<Map<String,Object>> rows=(List<Map<String,Object>>)result.get('items');
+        System.assertEquals(50,rows.size());
+        System.assertEquals('ApexCodeCoverageAggregate',result.get('source'));
+        System.assertEquals('Apex Class',rows[0].get('kind'));
+        System.assertEquals(80.00,rows[0].get('percent'));
+        System.assertEquals('Apex Trigger',rows[1].get('kind'));
+        System.assertEquals(null,rows[1].get('percent'));
+        System.assertNotEquals(null,result.get('nextCursor'));
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(0,false,false,false));
+        result=DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',(String)result.get('nextCursor'));
+        System.assertEquals(null,result.get('nextCursor'));
+    }
+    @IsTest static void rejectsUnsafeCoverageRequests(){
+        try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001','bad cursor');System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('Cursor'));}
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(0,true,false,false));
+        try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('não autorizado'));}
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(1,false,true,false));
+        try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('inválida'));}
+        Test.setMock(HttpCalloutMock.class,new CoverageMock(0,false,false,true));
+        try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);System.assert(false);}
+        catch(AuraHandledException e){System.assert(e.getMessage().contains('403'));}
+    }
+    @IsTest static void coverageRequiresBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.coveragePage(null,null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }

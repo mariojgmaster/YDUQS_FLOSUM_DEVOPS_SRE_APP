@@ -232,4 +232,57 @@ public with sharing class DTO_ExecutionController {
         if (rows==null || data.get('done')!=true) throw error('Página remota incompleta.');
         return rows;
     }
+
+    // Live target coverage, deliberately not attributed to a historical execution.
+    @AuraEnabled
+    public static Map<String,Object> coveragePage(Id branchId,Id targetId,String afterId) {
+        authorize();
+        verifyBranch(branchId);
+        DTO_TestTarget__c target=loadTarget(targetId);
+        if(target.Organization__r==null || !DTO_TestRunner.validCredential(target.NamedCredential__c))
+            throw error('Target não configurado.');
+        try {
+            String orgId=DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c);
+            return readCoverage(target.NamedCredential__c,orgId,afterId);
+        } catch(AuraHandledException e) {throw e;}
+        catch(DTO_ConnectionController.ConnectionException e){throw error(e.getMessage());}
+        catch(Exception e){throw error('Cobertura indisponível. Verifique a Tooling API e o acesso do usuário de integração.');}
+    }
+    @TestVisible private static Map<String,Object> readCoverage(String credential,String orgId,String afterId) {
+        if(!String.isBlank(afterId)&&!safeRemoteId(afterId)) throw error('Cursor de cobertura inválido.');
+        String kind=DTO_ConnectionController.verifiedOrgKind(credential,orgId);
+        if(kind!='sandbox'&&kind!='Developer Edition') throw error('Tipo de target não autorizado.');
+        DTO_TestExecution__c context=new DTO_TestExecution__c(CredentialSnapshot__c=credential);
+        String soql='SELECT Id, ApexClassOrTriggerId, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate';
+        if(!String.isBlank(afterId)) soql+=' WHERE Id > \''+afterId+'\'';
+        List<Object> rows=detailQuery(context,soql+' ORDER BY Id LIMIT 51');
+        if(rows.size()>51) throw error('Página de cobertura inválida.');
+        List<Map<String,Object>> items=new List<Map<String,Object>>();
+        Set<String> seen=new Set<String>();
+        String cursor;
+        for(Integer i=0;i<rows.size()&&i<50;i++){
+            Map<String,Object> row=(Map<String,Object>)rows[i];
+            String rowId=(String)row.get('Id'),componentId=(String)row.get('ApexClassOrTriggerId');
+            if(!safeRemoteId(rowId)||rowId==afterId||seen.contains(rowId)||!safeRemoteId(componentId))
+                throw error('Registro de cobertura inválido.');
+            seen.add(rowId);cursor=rowId;
+            Map<String,Object> component=(Map<String,Object>)row.get('ApexClassOrTrigger');
+            String name=component==null?null:(String)component.get('Name');
+            Decimal covered=coverageCount(row.get('NumLinesCovered'));
+            Decimal uncovered=coverageCount(row.get('NumLinesUncovered'));
+            Decimal total=covered+uncovered;
+            Decimal percent=total==0?null:(100*covered/total).setScale(2);
+            items.add(new Map<String,Object>{'id'=>rowId,'componentId'=>componentId,'name'=>name,
+                'kind'=>componentId.startsWith('01p')?'Apex Class':componentId.startsWith('01q')?'Apex Trigger':'Apex',
+                'covered'=>covered,'uncovered'=>uncovered,'total'=>total,'percent'=>percent});
+        }
+        return new Map<String,Object>{'items'=>items,'nextCursor'=>rows.size()==51?cursor:null,
+            'source'=>'ApexCodeCoverageAggregate','capturedAt'=>System.now()};
+    }
+    private static Decimal coverageCount(Object value){
+        if(value==null)throw error('Contagem de cobertura indisponível.');
+        Decimal count=Decimal.valueOf(String.valueOf(value));
+        if(count<0||count>999999999||count!=count.setScale(0))throw error('Contagem de cobertura inválida.');
+        return count;
+    }
 }
