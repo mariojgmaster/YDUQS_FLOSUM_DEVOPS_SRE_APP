@@ -5,3 +5,6 @@ Snapshot integral de métodos em Salesforce Files, por páginas/chunks limitados
 
 ## Incremento alpha.2
 DTO_TestExecution__c implementado com referência a Branch e Target, identidade e NC em snapshot, classe solicitada, chave ativa única, estado, IDs remotos, contagens agregadas, mensagem operacional e fim local. CreatedBy identifica solicitante; histórico privado por padrão. Resultados por método, Files, Metadata Log, baseline, fases e retenção não entregues neste incremento.
+
+## Alpha.3.1
+Campos TestLevel__c, ExecutionPhase__c e CollectCoverage__c registram escopo, fase declarada e solicitação de cobertura. Execuções antigas sem nível continuam RunSpecifiedTests. Duração apresentada como diferença entre CreatedDate e CompletedAt ou instante atual; não representa duração remota exata. Snapshot detalhado ainda não implementado.

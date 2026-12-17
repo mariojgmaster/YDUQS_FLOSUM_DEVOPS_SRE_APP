@@ -2,16 +2,22 @@
 private class DTO_ExecutionControllerTest {
     private static User operator() {
         Id actor=UserInfo.getUserId();
-        PermissionSet ps=[SELECT Id FROM PermissionSet WHERE Name='DTO_Test_Admin' WITH SYSTEM_MODE LIMIT 1];
+        List<PermissionSet> sets=[SELECT Id FROM PermissionSet WHERE Name IN ('DTO_Test_Admin','DTO_Test_Regression') WITH SYSTEM_MODE];
+        System.assertEquals(2,sets.size());
         System.runAs(new User(Id=actor)) {
-            if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:actor AND PermissionSetId=:ps.Id WITH SYSTEM_MODE]==0) {
-                Database.insert(new PermissionSetAssignment(AssigneeId=actor,PermissionSetId=ps.Id),AccessLevel.SYSTEM_MODE);
+            for(PermissionSet ps:sets) {
+                if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:actor AND PermissionSetId=:ps.Id WITH SYSTEM_MODE]==0) {
+                    Database.insert(new PermissionSetAssignment(AssigneeId=actor,PermissionSetId=ps.Id),AccessLevel.SYSTEM_MODE);
+                }
             }
         }
         return new User(Id=actor);
     }
     @IsTest static void rejectsMissingBranch() {
         System.runAs(operator()) {
+            System.assertEquals(true,DTO_ExecutionController.regressionAvailable());
+            try { DTO_ExecutionController.startExecution(null,null,'RunLocalTests',null,'Standalone',false,true);System.assert(false); }
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
             try { DTO_ExecutionController.startTest(null,null,'SampleTest');System.assert(false); }
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
             try { DTO_ExecutionController.listExecutions(null);System.assert(false); }
@@ -62,6 +68,11 @@ private class DTO_ExecutionControllerTest {
             try { DTO_ExecutionController.buildRequest(null,loaded,'SampleTest'); System.assert(false); }
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Org ID'));}
             loaded.Organization__r.Flosum__Organisation_ID__c='00D000000000001';
+            DTO_TestExecution__c localRun=DTO_ExecutionController.buildExecution(null,loaded,'RunLocalTests',null,'Pre-Deployment',true);
+            System.assertEquals('RunLocalTests',localRun.TestLevel__c);
+            System.assertEquals('Pre-Deployment',localRun.ExecutionPhase__c);
+            System.assertEquals(true,localRun.CollectCoverage__c);
+            System.assertEquals(null,localRun.ClassName__c);
             DTO_TestExecution__c draft=DTO_ExecutionController.buildRequest(null,loaded,'SampleTest');
             System.assertEquals(target.Id,draft.Target__c);
             System.assertEquals('Requested',draft.State__c);
@@ -90,5 +101,19 @@ private class DTO_ExecutionControllerTest {
             System.assertNotEquals(null,saved.ActiveKey__c);
             Test.stopTest();
         }
+    }
+    @IsTest static void validatesRegressionOptions() {
+        DTO_ExecutionController.validateOptions('RunLocalTests',null,'Standalone',true);
+        DTO_ExecutionController.validateOptions('RunSpecifiedTests','SampleTest','Post-Deployment',false);
+        for (String invalid : new List<String>{'RunAllTestsInOrg','Invalid'}) {
+            try { DTO_ExecutionController.validateOptions(invalid,null,'Standalone',true); System.assert(false); }
+            catch (AuraHandledException e) { System.assert(e.getMessage().contains('Nível')); }
+        }
+        try { DTO_ExecutionController.validateOptions('RunLocalTests',null,'Invalid',true); System.assert(false); }
+        catch (AuraHandledException e) { System.assert(e.getMessage().contains('Fase')); }
+        try { DTO_ExecutionController.validateOptions('RunLocalTests',null,'Standalone',false); System.assert(false); }
+        catch (AuraHandledException e) { System.assert(e.getMessage().contains('Confirme')); }
+        try { DTO_ExecutionController.validateOptions('RunLocalTests','SampleTest','Standalone',true); System.assert(false); }
+        catch (AuraHandledException e) { System.assert(e.getMessage().contains('Confirme')); }
     }
 }

@@ -8,7 +8,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
     public void execute(QueueableContext context) {
         Id actor = UserInfo.getUserId();
         List<DTO_TestExecution__c> rows = [
-            SELECT Id, Target__c, ClassName__c, State__c, OrgIdSnapshot__c,
+            SELECT Id, Target__c, ClassName__c, TestLevel__c, CollectCoverage__c, State__c, OrgIdSnapshot__c,
                 CredentialSnapshot__c, ActiveKey__c, RemoteJobId__c, RunResultId__c,
                 MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c,
                 PollCount__c, Message__c, CompletedAt__c
@@ -38,7 +38,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         update as system run;
         if (again && !Test.isRunningTest()) {
             try {
-                System.enqueueJob(new DTO_TestRunner(run.Id), 1);
+                System.enqueueJob(new DTO_TestRunner(run.Id), pollDelay(run));
             } catch (Exception e) {
                 run.State__c = 'MonitoringPaused';
                 run.Message__c = 'Monitoramento não enfileirado. Retome a consulta do job existente.';
@@ -76,13 +76,10 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
                 throw new RunnerException('Tipo de destino não autorizado.');
             }
             if (submitting) {
-                if (!validClass(run.ClassName__c)) throw new RunnerException('Classe de teste inválida.');
+                Map<String,Object> payload = testPayload(run);
                 HttpRequest req = request(run, '/tooling/runTestsAsynchronous/', 'POST');
                 req.setHeader('Content-Type', 'application/json');
-                req.setBody(JSON.serialize(new Map<String,Object>{
-                    'testLevel'=>'RunSpecifiedTests', 'classNames'=>run.ClassName__c,
-                    'testCategory'=>new List<String>{'Apex'}, 'skipCodeCoverage'=>'true'
-                }));
+                req.setBody(JSON.serialize(payload));
                 postAttempted = true;
                 HttpResponse response = new Http().send(req);
                 Integer code = response.getStatusCode();
@@ -145,6 +142,24 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
             return monitorError(run);
         }
     }
+    @TestVisible private static Map<String,Object> testPayload(DTO_TestExecution__c run) {
+        String level = String.isBlank(run.TestLevel__c) ? 'RunSpecifiedTests' : run.TestLevel__c;
+        Map<String,Object> payload = new Map<String,Object>{
+            'testLevel'=>level, 'testCategory'=>new List<String>{'Apex'},
+            'skipCodeCoverage'=>run.CollectCoverage__c == true ? 'false' : 'true'
+        };
+        if (level == 'RunSpecifiedTests') {
+            if (!validClass(run.ClassName__c)) throw new RunnerException('Classe de teste inválida.');
+            payload.put('classNames',run.ClassName__c);
+        } else if (level != 'RunLocalTests' || !String.isBlank(run.ClassName__c)) {
+            throw new RunnerException('Escopo de teste inválido.');
+        }
+        return payload;
+    }
+    @TestVisible private static Integer pollDelay(DTO_TestExecution__c run) {
+        if (run.TestLevel__c != 'RunLocalTests' || run.PollCount__c == null || run.PollCount__c < 15) return 1;
+        return run.PollCount__c < 40 ? 2 : 5;
+    }
     private static Decimal count(Object value) {
         if (value == null) return null;
         Decimal n = Decimal.valueOf(String.valueOf(value));
@@ -162,7 +177,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
     }
     private static Boolean monitorWait(DTO_TestExecution__c run, String state, String message) {
         run.PollCount__c = (run.PollCount__c == null ? 0 : run.PollCount__c) + 1;
-        if (run.PollCount__c >= MAX_POLLS) {
+        if (run.PollCount__c >= (run.TestLevel__c == 'RunLocalTests' ? 90 : MAX_POLLS)) {
             run.State__c = 'MonitoringPaused';
             run.Message__c = 'Monitoramento pausado. Job remoto pode estar ativo; retome a leitura.';
             return false;

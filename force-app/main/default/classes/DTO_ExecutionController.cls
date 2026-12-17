@@ -18,6 +18,41 @@ public with sharing class DTO_ExecutionController {
         DTO_TestTarget__c target=loadTarget(targetId);
         return persistRequest(buildRequest(branchId,target,className));
     }
+    @AuraEnabled
+    public static Boolean regressionAvailable() {
+        authorize();
+        return canReadRegression();
+    }
+    private static Boolean canReadRegression() {
+        return DTO_TestExecution__c.TestLevel__c.getDescribe().isAccessible() &&
+            DTO_TestExecution__c.ExecutionPhase__c.getDescribe().isAccessible() &&
+            DTO_TestExecution__c.CollectCoverage__c.getDescribe().isAccessible();
+    }
+    @AuraEnabled
+    public static Id startExecution(Id branchId, Id targetId, String testLevel, String className,
+                                    String phase, Boolean collectCoverage, Boolean confirmed) {
+        authorize();
+        verifyBranch(branchId);
+        if (!canReadRegression()) throw error('Atribua DTO Test Regression para usar esta funcionalidade.');
+        validateOptions(testLevel, className, phase, confirmed);
+        DTO_TestTarget__c target = loadTarget(targetId);
+        return persistRequest(buildExecution(branchId,target,testLevel,className,phase,collectCoverage));
+    }
+    @TestVisible private static void validateOptions(String testLevel, String className, String phase, Boolean confirmed) {
+        if (testLevel != 'RunSpecifiedTests' && testLevel != 'RunLocalTests') throw error('Nível de teste inválido.');
+        if (phase != 'Pre-Deployment' && phase != 'Post-Deployment' && phase != 'Standalone') throw error('Fase inválida.');
+        if (testLevel == 'RunLocalTests') {
+            if (!String.isBlank(className) || confirmed != true) throw error('Confirme a execução completa sem informar classes.');
+        } else validateClass(className);
+    }
+    @TestVisible private static DTO_TestExecution__c buildExecution(Id branchId, DTO_TestTarget__c target,
+        String level, String className, String phase, Boolean collectCoverage) {
+        DTO_TestExecution__c run = buildRequest(branchId,target,level == 'RunLocalTests' ? null : className);
+        run.TestLevel__c = level;
+        run.ExecutionPhase__c = phase;
+        run.CollectCoverage__c = collectCoverage == true;
+        return run;
+    }
     @TestVisible private static void validateClass(String className) {
         if (!DTO_TestRunner.validClass(className)) throw error('Informe uma única classe Apex válida.');
     }
@@ -57,11 +92,9 @@ public with sharing class DTO_ExecutionController {
         return readHistory(branchId);
     }
     @TestVisible private static List<DTO_TestExecution__c> readHistory(Id branchId) {
-        return [SELECT Id, Name, Target__r.Name, ClassName__c, State__c, RemoteJobId__c,
-            MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c, Message__c,
-            CreatedDate, CompletedAt__c
-            FROM DTO_TestExecution__c WHERE Branch__c = :branchId
-            WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 20];
+        String columns = 'Id, Name, Target__r.Name, ClassName__c, State__c, RemoteJobId__c, MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c, Message__c, CreatedDate, CompletedAt__c';
+        if (canReadRegression()) columns += ', TestLevel__c, ExecutionPhase__c, CollectCoverage__c';
+        return Database.query('SELECT '+columns+' FROM DTO_TestExecution__c WHERE Branch__c = :branchId ORDER BY CreatedDate DESC LIMIT 20', AccessLevel.USER_MODE);
     }
     @AuraEnabled
     public static void resumeMonitoring(Id executionId) {

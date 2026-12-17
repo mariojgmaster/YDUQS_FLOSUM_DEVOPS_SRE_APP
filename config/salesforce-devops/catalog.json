@@ -472,6 +472,24 @@
         "DTO_ExecutionControllerTest"
       ],
       "sensitive_change_reviewed": true
+    },
+    "dto-alpha31": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha31.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomField",
+        "LightningComponentBundle",
+        "PermissionSet"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_TestRunnerTest"
+      ],
+      "sensitive_change_reviewed": true
     }
   }
 }

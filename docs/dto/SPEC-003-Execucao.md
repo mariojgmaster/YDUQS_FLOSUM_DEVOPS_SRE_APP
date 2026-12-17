@@ -9,3 +9,6 @@ Implementação inicial: RunSpecifiedTests de uma classe, restrita a sandbox; va
 
 ## Alpha.2.1
 Acesso remoto limitado a sandbox ou Developer Edition cadastrada (tipo verificado via OrganizationType e identidade Org ID). Edições não sandbox diferentes de Developer Edition continuam bloqueadas. DML interno do DTO usa SYSTEM_MODE explícito e consultas de acesso permanecem USER_MODE (API 67); registro privado e operações internas limitadas ao solicitante. Sem ampliação do Permission Set de escrita direta.
+
+## Alpha.3.1
+RunLocalTests nativo com testCategory Apex; não enviar classNames nem maxFailedTests. Cobertura solicitada opcionalmente por skipCodeCoverage false. Preservar modo individual legado. Persistir TestLevel, ExecutionPhase e CollectCoverage, com novo PS aditivo de leitura e sem reimplantar PS existentes. Exigir confirmação de execução completa e identidade sandbox/Developer Edition. Polling adaptativo: 1 minuto inicial, 2 após 15 consultas, 5 após 40, pausar em 90 mantendo bloqueio. A fase é declaração do RM e não comprova vínculo de deployment. A coleta detalhada e snapshot por método permanecem para alpha.3.2.
