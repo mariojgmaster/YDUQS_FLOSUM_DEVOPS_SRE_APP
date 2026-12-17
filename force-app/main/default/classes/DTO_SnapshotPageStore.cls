@@ -26,6 +26,8 @@ public without sharing class DTO_SnapshotPageStore {
             branchId == null || executionId == null ||
             branchId.getSObjectType() != Flosum__Branch__c.SObjectType ||
             executionId.getSObjectType() != DTO_TestExecution__c.SObjectType ||
+            !Flosum__Branch__c.SObjectType.getDescribe().isAccessible() ||
+            !Flosum__Branch__c.Id.getDescribe().isAccessible() ||
             !DTO_TestExecution__c.SObjectType.getDescribe().isAccessible() ||
             !DTO_TestExecution__c.Branch__c.getDescribe().isAccessible()) {
             throw new SnapshotException('DTO_ACCESS_DENIED');

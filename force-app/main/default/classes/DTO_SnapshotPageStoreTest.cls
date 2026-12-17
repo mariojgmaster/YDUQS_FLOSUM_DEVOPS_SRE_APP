@@ -87,16 +87,20 @@ private with sharing class DTO_SnapshotPageStoreTest {
         Blob data=payload(700);
         String hash;
         System.runAs(users[0]) {
+            System.assertEquals(false,DTO_SnapshotPage__c.SObjectType.getDescribe().isAccessible(),
+                'Snapshot owner also has no direct object read grant');
             hash=put(runId,'Methods:0',data);
             System.assertEquals(hash,put(runId,'Methods:0',data));
             System.assert([SELECT COUNT() FROM DTO_SnapshotPage__c WHERE Execution__c=:runId WITH SYSTEM_MODE]>1);
         }
         System.runAs(users[1]) {
-            Boolean deniedNative=false;
-            try {
-                deniedNative=([SELECT COUNT() FROM DTO_SnapshotPage__c WHERE Execution__c=:runId WITH USER_MODE]==0);
-            } catch(QueryException ex) { deniedNative=true; }
-            System.assert(deniedNative,'No direct cross-user access');
+            // api 67: a query of an internal object without object/field
+            // access can terminate before QueryException handling. Check the
+            // actual native CRUD and FLS gates without attempting that query.
+            System.assertEquals(false,DTO_SnapshotPage__c.SObjectType.getDescribe().isAccessible(),
+                'No direct snapshot object read permission');
+            System.assertEquals(false,DTO_SnapshotPage__c.Payload__c.getDescribe().isAccessible(),
+                'No direct payload field read permission');
             System.assertEquals(data.toString(),DTO_SnapshotPageStore.readInternal(runId,'Methods:0',hash).toString());
             denied(runId,'Coverage:0',hash);
         }
@@ -109,7 +113,7 @@ private with sharing class DTO_SnapshotPageStoreTest {
             denied(runId,'Coverage:1','0000000000000000000000000000000000000000000000000000000000000000');
             denied(runId,'Coverage:1',null);
             List<DTO_SnapshotPage__c> rows=[SELECT Id,Payload__c FROM DTO_SnapshotPage__c
-                WHERE Execution__c=:runId ORDER BY ChunkOrder__c ASC];
+                WHERE Execution__c=:runId WITH SYSTEM_MODE ORDER BY ChunkOrder__c ASC];
             System.assert(rows.size()>1);
             DTO_SnapshotPage__c first=rows[0], second=rows[1];
             String original=first.Payload__c;
