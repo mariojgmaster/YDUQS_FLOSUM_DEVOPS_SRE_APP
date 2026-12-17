@@ -46,3 +46,7 @@ O próximo candidato divide o teste agregado em etapas independentes para aprove
 9. stage09 — negativa do endpoint legado sem DTO.
 
 O fallback de perfil considera exclusivamente licença Salesforce e ausência de View All Data/Modify All Data. Os testes de privacidade continuam obrigatórios; não presumir ausência de permissões específicas de objetos/arquivos. A prova S1 exige todos os estágios aprovados.
+
+## Segunda validação — isolamento do diagnóstico
+
+PLAN Issue #371, Action 50102169445, commit b3fd24d50aba9801c0a01c61702e3a036321553c: 7/9 testes concluídos com sucesso; somente stage07 e stage08 falharam, zero erros de componentes e zero warnings de cobertura, nenhum deploy. Os controles de perfil/permission set, próprio registro/arquivo, negação de acesso de outro usuário e endpoint sem DTO passaram. A falha nos métodos mediados não demonstra ainda que Salesforce Files são ilegíveis: o SOQL estava diretamente no bloco System.runAs da classe de teste. A documentação oficial explica que runAs aplica sharing mesmo se a classe de teste usa without sharing; métodos chamados dentro do bloco obedecem à declaração da classe definidora (https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-testing-tools-runas.html). Corrigir isolando consultas SYSTEM_MODE em helper privado without sharing, contido na classe @IsTest externa with sharing, sem interface pública. Manter as nove verificações e as negativas USER_MODE após a leitura. Validar novo commit, não repetir os anteriores.
