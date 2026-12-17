@@ -36,6 +36,7 @@ export default class DtoDashboard extends LightningElement{
         {label:'Coleta de cobertura solicitada',value:m.coverageRequested},{label:'Deployments distintos vinculados',value:m.linked}];}
     get durationSample(){return this.metrics.durationSample;}
     get trend(){return dailyTrend(this.filtered).slice(-30);}
+    get targetBreakdown(){const groups=new Map();for(const r of this.filtered){const key=r.targetId||'unknown';if(!groups.has(key))groups.set(key,{key,name:r.targetName||'Não informado',rows:[]});groups.get(key).rows.push(r);}return [...groups.values()].map(g=>{const m=dashboardMetrics(g.rows);return {key:g.key,name:g.name,total:m.total,passed:m.passed,failed:m.failed,rate:m.successRate==null?'—':fmt(m.successRate)+'%',average:m.average==null?'—':fmt(m.average/60)+' min',linked:m.linked};}).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));}
     get visibleRows(){return this.filtered.slice(this.page*25,this.page*25+25).map(r=>({...r,branchUrl:'/lightning/r/Flosum__Branch__c/'+r.branchId+'/view',runUrl:'/lightning/r/DTO_TestExecution__c/'+r.id+'/view',
         duration:r.elapsedSeconds==null?'—':fmt(Number(r.elapsedSeconds)/60)+' min',methodsLabel:r.methods??'—',failedLabel:r.failed??'—',
         evidenceLabel:r.deploymentId?'Vinculado':'—',confirmationLabel:r.confirmed?'Confirmada':'Não confirmada'}));}
@@ -45,7 +46,7 @@ export default class DtoDashboard extends LightningElement{
     get exportDisabled(){return this.busy||!this.ready||!this.filtered.length;}
     changeScope(e){this.scope=e.detail.value;this.load();}
     changeDays(e){this.days=e.detail.value;this.load();}
-    changeFilter(e){this[e.currentTarget.dataset.filter]=e.detail.value;this.page=0;}
+    changeFilter(e){const field=e.currentTarget.dataset.filter;if(!['target','phase','state','level'].includes(field))return;this[field]=e.detail.value;this.page=0;}
     changeSearch(e){this.search=e.target.value||'';this.page=0;}
     clearFilters(){this.target='all';this.phase='all';this.state='all';this.level='all';this.search='';this.page=0;}
     previous(){if(!this.prevDisabled)this.page--;}
@@ -82,7 +83,7 @@ export default class DtoDashboard extends LightningElement{
     }
     exportIndicators(){
         if(this.exportDisabled)return;
-        const payload={schema:1,source:'DTO',scope:this.scope,fromTime:this.fromTime,asOf:this.asOf,filters:{target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,trend:dailyTrend(this.filtered),notes:'Execuções próprias em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
+        const payload={schema:1,source:'DTO',scope:this.scope,fromTime:this.fromTime,asOf:this.asOf,filters:{target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,targets:this.targetBreakdown,trend:dailyTrend(this.filtered),notes:'Execuções próprias em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
         this.save('DTO-indicadores.json',JSON.stringify(payload,null,2),'application/json');
     }
     save(name,content,mime){try{download(this.template.querySelector('a[data-download]'),name,content,mime);}catch(e){this.error='Não foi possível gerar o arquivo.';}}
