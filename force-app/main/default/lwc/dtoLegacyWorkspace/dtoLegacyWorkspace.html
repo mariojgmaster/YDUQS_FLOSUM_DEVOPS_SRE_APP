@@ -200,8 +200,8 @@
                             <div class="slds-border_top slds-var-m-top_small slds-var-p-top_small">
                                 <h4 class="slds-text-title_bold">Armazenamento e retenção</h4>
                                 <p>{storageText}</p>
-                                <lightning-combobox label="Prazo para revisão" value={retentionDays} options={retentionOptions} onchange={changeRetention} disabled={managementBusy}></lightning-combobox>
-                                <lightning-button label="Salvar política" onclick={persistRetention} disabled={managementBusy}></lightning-button>
+                                <template lwc:if={snapshotInfo.canManageRetention}><lightning-combobox label="Prazo para revisão" value={retentionDays} options={retentionOptions} onchange={changeRetention} disabled={managementBusy}></lightning-combobox>
+                                <lightning-button label="Salvar política" onclick={persistRetention} disabled={managementBusy}></lightning-button></template>
                                 <lightning-button label="Atualizar armazenamento" onclick={refreshManagement} disabled={managementBusy} class="slds-var-m-left_x-small"></lightning-button>
                                 <template lwc:if={retentionReview}><p>Revisar em <lightning-formatted-date-time value={retentionReview} year="numeric" month="2-digit" day="2-digit"></lightning-formatted-date-time></p></template>
                                 <template lwc:if={retentionDue}><p class="slds-text-color_error">Prazo de revisão atingido.</p></template>

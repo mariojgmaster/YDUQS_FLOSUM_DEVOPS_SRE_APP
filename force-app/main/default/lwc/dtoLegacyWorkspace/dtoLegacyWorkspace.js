@@ -464,7 +464,7 @@ export default class DtoLegacyWorkspace extends LightningElement {
     }
     changeRetention(event){this.retentionDays=event.detail.value;}
     async persistRetention(){
-        if(this.managementBusy||!this.snapshotInfo)return;
+        if(this.managementBusy||!this.snapshotInfo?.canManageRetention)return;
         const generation=++this.managementGeneration;this.managementBusy=true;this.managementError='';
         try{
             const policy=await saveRetention({branchId:this.recordId,executionId:this.detailRunId,days:Number(this.retentionDays)});

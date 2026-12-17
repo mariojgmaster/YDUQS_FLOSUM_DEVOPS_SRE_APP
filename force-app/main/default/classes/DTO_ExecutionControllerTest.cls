@@ -583,4 +583,29 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Período'));}
         }
     }
+    @IsTest static void inventoryRejectsInvalidIdsAndHandlesEmptyManifests(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.settingsInventory(new List<Id>());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('cinco'));}
+            try{DTO_ExecutionController.settingsInventory(new List<Id>{UserInfo.getUserId()});System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Seleção'));}
+            DTO_TestExecution__c r=new DTO_TestExecution__c(State__c='Passed',MethodsCompleted__c=1);insert as system r;
+            System.assertEquals(0,DTO_ExecutionController.settingsInventory(new List<Id>{r.Id}).size());
+            Map<String,Object> row=DTO_ExecutionController.inventoryRow(r);
+            System.assertEquals(true,row.get('available'));
+            System.assertEquals(0,row.get('fileCount'));
+            r.CoverageManifest__c='invalid-json';
+            System.assertEquals(false,DTO_ExecutionController.inventoryRow(r).get('available'));
+        }
+    }
+    @IsTest(SeeAllData=true) static void inventoryAndRetentionUseAuthorizedBranch(){
+        System.runAs(operator()){
+            Flosum__Branch__c branch=[SELECT Id FROM Flosum__Branch__c WITH USER_MODE ORDER BY Id LIMIT 1];
+            DTO_TestExecution__c r=new DTO_TestExecution__c(Branch__c=branch.Id,State__c='Passed',MethodsCompleted__c=1,CompletedAt__c=System.now().addDays(-100));
+            insert as system r;
+            List<Map<String,Object>> rows=DTO_ExecutionController.settingsInventory(new List<Id>{r.Id});
+            System.assertEquals(1,rows.size());System.assertEquals(r.Id,rows[0].get('id'));System.assertEquals(true,rows[0].get('available'));
+            Map<String,Object> result=DTO_ExecutionController.saveRetention(branch.Id,r.Id,90);
+            System.assertEquals(true,result.get('due'));System.assertEquals(90,result.get('days'));
+            try{DTO_CoverageArchive.setRetentionForBranch(r.Id,null,180);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('indisponível'));}
+        }
+    }
 }

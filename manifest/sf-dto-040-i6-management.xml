@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>DTO_ConnectionController</members>
+        <members>DTO_ConnectionControllerTest</members>
+        <members>DTO_ExecutionController</members>
+        <members>DTO_ExecutionControllerTest</members>
+        <members>DTO_CoverageArchive</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>dtoTargets</members>
+        <members>dtoSettings</members>
+        <members>dtoReportUtils</members>
+        <members>dtoLegacyWorkspace</members>
+        <members>dtoExecutionWorkspace</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <version>67.0</version>
+</Package>

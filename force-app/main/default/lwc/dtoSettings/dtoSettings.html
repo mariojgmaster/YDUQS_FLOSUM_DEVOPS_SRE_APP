@@ -1,1 +1,65 @@
-<template><template lwc:if={allowed}><section class="slds-box slds-theme_default"><h1 class="slds-text-heading_medium">Configurações</h1><div class="slds-var-m-vertical_large slds-text-align_center"><lightning-icon icon-name="utility:clock" size="small" alternative-text="Planejado"></lightning-icon><p class="slds-text-heading_small slds-var-m-top_small">Disponível no incremento I6</p></div></section></template></template>
+<template>
+    <template lwc:if={allowed}>
+        <main class="workspace">
+            <header class="header"><div><h1>Configurações</h1><p>Administração e informações operacionais</p></div><lightning-button label="Atualizar permissões" icon-name="utility:refresh" onclick={refreshCapabilities} disabled={busy}></lightning-button></header>
+            <template lwc:if={error}><div class="notice error" role="alert">{error}</div></template>
+            <template lwc:if={success}><div class="notice success" role="status">{success}</div></template>
+            <template lwc:if={busy}><div class="notice" role="status">{progress}</div></template>
+            <section class="panel">
+                <lightning-tabset active-tab-value={section}>
+                    <lightning-tab label="Geral" value="general" onactive={changeSection}></lightning-tab>
+                    <lightning-tab label="Armazenamento" value="storage" onactive={changeSection}></lightning-tab>
+                    <lightning-tab label="Retenção" value="retention" onactive={changeSection}></lightning-tab>
+                    <lightning-tab label="Permissões" value="permissions" onactive={changeSection}></lightning-tab>
+                    <lightning-tab label="Diagnóstico" value="diagnostic" onactive={changeSection}></lightning-tab>
+                </lightning-tabset>
+                <div class="notice">{roleMessage}</div>
+                <template lwc:if={general}>
+                    <div class="detail-grid"><div><span>Versão</span><strong>0.4.0 · I6</strong></div><div><span>Idioma</span><strong>Português + termos técnicos</strong></div><div><span>Design</span><strong>Salesforce Native</strong></div></div>
+                </template>
+                <template lwc:if={inventoryTab}>
+                    <div class="inline">
+                        <lightning-combobox label="Período do histórico" value={days} options={periods} onchange={changePeriod} disabled={periodDisabled}></lightning-combobox>
+                        <lightning-button variant="brand" label="Consultar inventário" onclick={consultInventory} disabled={periodDisabled}></lightning-button>
+                    </div>
+                    <p class="muted">Execuções próprias concluídas em Branches autorizadas. Inventário por página de até 10 execuções; referências a arquivos acessíveis, não quota global. Não lê conteúdo dos arquivos nem cria snapshots.</p>
+                    <template lwc:if={inventoryReady}>
+                        <template lwc:if={storage}>
+                            <div class="kpis"><div class="kpi"><span>Referências de arquivos visíveis</span><strong>{metrics.files}</strong></div><div class="kpi"><span>Tamanho acessível</span><strong>{metrics.bytes}</strong></div><div class="kpi"><span>Manifestos completos</span><strong>{metrics.complete}</strong></div><div class="kpi"><span>Inventário</span><strong>{metrics.scope}</strong></div></div>
+                            <p class="muted">Manifesto Complete representa estado declarado; integridade do conteúdo é revalidada na consulta do snapshot.</p>
+                        </template>
+                        <template lwc:if={hasMissing}><div class="notice warning">Parte dos registros deixou de estar disponível. Nenhum dado desses registros é exibido.</div></template>
+                        <template lwc:if={empty}><div class="empty"><h2>Nenhuma execução disponível</h2><p>Selecione outro período e consulte novamente.</p></div></template>
+                        <template lwc:else>
+                            <template lwc:if={storage}>
+                                <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Execução</th><th scope="col">Branch</th><th scope="col">Métodos</th><th scope="col">Cobertura</th><th scope="col">Arquivos visíveis / referências</th><th scope="col">Tamanho acessível</th></tr></thead><tbody><template for:each={rows} for:item="r"><tr key={r.id}><th scope="row">{r.name}</th><td>{r.branchName}</td><td>{r.methodLabel}</td><td>{r.coverageLabel}</td><td>{r.filesLabel}</td><td>{r.bytesLabel}</td></tr></template></tbody></table></div>
+                            </template>
+                            <template lwc:if={retention}>
+                                <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Execução</th><th scope="col">Branch</th><th scope="col">Prazo</th><th scope="col">Revisão</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody><template for:each={rows} for:item="r"><tr key={r.id}><th scope="row">{r.name}</th><td>{r.branchName}</td><td>{r.daysLabel}</td><td><template lwc:if={r.reviewLabel}><lightning-formatted-date-time value={r.reviewLabel} year="numeric" month="2-digit" day="2-digit" time-zone="UTC"></lightning-formatted-date-time></template><template lwc:else>—</template></td><td>{r.reviewStatus}</td><td><lightning-button label="Alterar" data-id={r.id} disabled={r.editDisabled} onclick={beginRetention}></lightning-button></td></tr></template></tbody></table></div>
+                                <template lwc:if={edit}>
+                                    <div class="notice">Alterar prazo de revisão: {edit.name}</div>
+                                    <div class="form-row"><lightning-combobox label="Prazo para revisão" value={retentionDays} options={retentionOptions} onchange={changeRetention} disabled={busy}></lightning-combobox><lightning-button label="Cancelar" onclick={cancelRetention} disabled={busy}></lightning-button><lightning-button variant="brand" label="Salvar prazo" onclick={persistRetention} disabled={retentionSaveDisabled}></lightning-button></div>
+                                </template>
+                            </template>
+                        </template>
+                        <div class="pager"><span>{pageLabel}</span><lightning-button label="Anterior" onclick={prev} disabled={prevDisabled}></lightning-button><lightning-button label="Próxima" onclick={next} disabled={nextDisabled}></lightning-button></div>
+                    </template>
+                    <template lwc:else><div class="empty"><h2>Inventário não consultado</h2><p>Selecione o período e clique em Consultar inventário.</p></div></template>
+                    <template lwc:if={retention}><div class="notice">Retenção indica o prazo para revisão a partir da conclusão (ou criação). Nenhum arquivo é excluído automaticamente.</div></template>
+                </template>
+                <template lwc:if={permissions}>
+                    <h2>Permissões e capacidades</h2><div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Capacidade</th><th scope="col">RM</th><th scope="col">Admin</th><th scope="col">Seu acesso (pré-requisitos)</th></tr></thead><tbody><template for:each={permissionRows} for:item="r"><tr key={r.name}><th scope="row">{r.name}</th><td>{r.rm}</td><td>{r.admin}</td><td>{r.effective}</td></tr></template></tbody></table></div>
+                    <p class="muted">Toda operação exige revalidação de permissões, registro e contexto no backend. A leitura de execuções de outros solicitantes continua restrita nesta entrega. Nenhuma atribuição de Permission Set é efetuada pelo App.</p>
+                </template>
+                <template lwc:if={diagnostic}>
+                    <div class="section-head"><h2>Diagnóstico de acesso</h2><lightning-button variant="brand" label="Executar diagnóstico" onclick={runDiagnostics} disabled={busy}></lightning-button></div>
+                    <p class="muted">Verificações sob demanda, somente leitura. Não é iniciado nenhum teste Apex.</p>
+                    <template lwc:if={diagnostics}>
+                        <p>Consultado em <lightning-formatted-date-time value={diagnostics.checkedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time></p>
+                        <div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Verificação</th><th scope="col">Situação</th></tr></thead><tbody><template for:each={diagnostics.rows} for:item="r"><tr key={r.label}><th scope="row">{r.label}</th><td>{r.value}</td></tr></template></tbody></table></div>
+                    </template><template lwc:else><div class="empty"><h2>Diagnóstico não executado</h2></div></template>
+                </template>
+            </section>
+        </main>
+    </template>
+</template>

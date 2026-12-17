@@ -164,11 +164,18 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         Datetime reviewAt=days==0||basis==null?null:basis.addDays(days);
         return new Map<String,Object>{'days'=>days,'reviewAt'=>reviewAt,'due'=>reviewAt!=null&&reviewAt<=System.now()};
     }
-    public static Map<String,Object> setRetention(Id id,Integer days){
-        if(!validDays(days))throw new SnapshotException('Prazo inválido.');
+    public static Map<String,Object> setRetentionForBranch(Id id,Id branchId,Integer days){
+        if(!DTO_ConnectionController.canAdminister())throw new SnapshotException('Apenas DTO Admin pode alterar retenção.');
         DTO_TestExecution__c run=owned(id);
+        if(run.Branch__c!=branchId)throw new SnapshotException('Execução indisponível.');
+        DTO_AccessPolicy.requireBranch(branchId);
+        return applyRetention(run,days);
+    }
+    @TestVisible private static Map<String,Object> setRetention(Id id,Integer days){return applyRetention(owned(id),days);}
+    private static Map<String,Object> applyRetention(DTO_TestExecution__c run,Integer days){
+        if(!validDays(days))throw new SnapshotException('Prazo inválido.');
         if(!terminal(run.State__c))throw new SnapshotException('Execução não concluída.');
-        DTO_TestExecution__c patch=new DTO_TestExecution__c(Id=id,RetentionDays__c=days);
+        DTO_TestExecution__c patch=new DTO_TestExecution__c(Id=run.Id,RetentionDays__c=days);
         update as system patch;run.RetentionDays__c=days;
         return retention(run);
     }
