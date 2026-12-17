@@ -537,4 +537,15 @@ private class DTO_ExecutionControllerTest {
             System.assertEquals(null,DTO_ExecutionController.remoteDuration('invalid','2026-01-01T00:00:03Z'));
         }
     }
+    @IsTest static void appHistoryWorksWithoutBranchAndExcludesUnscopedRuns(){
+        System.runAs(operator()){
+            DTO_TestExecution__c orphan=new DTO_TestExecution__c(State__c='Passed');
+            insert as system orphan;
+            Map<String,Object> page=DTO_ExecutionController.appHistoryPage(30,null,null);
+            System.assertEquals(0,((List<Map<String,Object>>)page.get('items')).size());
+            System.assertNotEquals(null,page.get('asOf'));
+            try{DTO_ExecutionController.appHistoryPage(0,null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Período'));}
+        }
+    }
 }
