@@ -62,8 +62,9 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         }catch(e){if(g===this.generation)this.clearView();}
     }
     pageRef(executionId){
-        const state={c__branchId:this.recordId};if(executionId)state.c__executionId=executionId;
-        return {type:'standard__component',attributes:{componentName:'c__dtoExecutionWorkspace'},state};
+        const pageRef=executionId?{type:'standard__component',attributes:{componentName:'c__dtoExecutionWorkspace'},state:{c__branchId:this.recordId,c__executionId:executionId,c__returnBranch:this.recordId}}:
+            {type:'standard__navItemPage',attributes:{apiName:'DTO_Executions'},state:{c__branch:this.recordId}};
+        return {type:'standard__app',attributes:{appTarget:'c__DTO_DevOps_Test_Orchestrator',pageRef}};
     }
     async generateHistoryUrl(g){
         try{const href=await this[NavigationMixin.GenerateUrl](this.pageRef());if(g===this.generation)this.historyHref=href;}catch(e){/* Link remains unavailable. */}

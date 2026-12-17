@@ -201,7 +201,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                 if(String.isBlank(cls)||String.isBlank(method)||String.isBlank(outcome))
                     throw new ArchiveException('Identidade de método incompleta.');
                 items.add(new Map<String,Object>{'className'=>cls,'methodName'=>method,
-                    'namespaceName'=>ns,'outcome'=>outcome});
+                    'namespaceName'=>ns,'outcome'=>outcome,'id'=>row.get('id'),'pageCursor'=>cursor});
             }
             loadedBytes+=bytes;next=i+1;
         }

@@ -649,4 +649,74 @@ public with sharing class DTO_ExecutionController {
         catch(AuraHandledException e){throw e;}
         catch(Exception e){throw error('Não foi possível consultar o histórico. Verifique as permissões DTO e o acesso aos registros.');}
     }
+    // I4: scoped detail projection; no credentials, file IDs or raw manifests are returned.
+    @AuraEnabled
+    public static Map<String,Object> appDetailSummary(Id branchId,Id executionId){
+        authorize();
+        verifyBranch(branchId);
+        if(executionId==null)throw error('Execução indisponível.');
+        Map<String,Object> panel=branchPanelState(branchId,executionId);
+        Map<String,Object> result=(Map<String,Object>)panel.get('run');
+        Id actor=UserInfo.getUserId();
+        try{
+            if(Flosum__Branch__c.Name.getDescribe().isAccessible()){
+                List<Flosum__Branch__c> branches=[SELECT Name FROM Flosum__Branch__c WHERE Id=:branchId WITH USER_MODE LIMIT 1];
+                if(!branches.isEmpty())result.put('branchName',branches[0].Name);
+            }
+            String fields='Id';
+            if(DTO_TestExecution__c.RemoteJobId__c.getDescribe().isAccessible())fields+=',RemoteJobId__c';
+            if(DTO_TestExecution__c.CreatedById.getDescribe().isAccessible()&&User.SObjectType.getDescribe().isAccessible()&&User.Name.getDescribe().isAccessible())fields+=',CreatedBy.Name';
+            List<DTO_TestExecution__c> rows=Database.queryWithBinds('SELECT '+fields+' FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId AND OwnerId=:actor LIMIT 1',
+                new Map<String,Object>{'executionId'=>executionId,'branchId'=>branchId,'actor'=>actor},AccessLevel.USER_MODE);
+            if(rows.isEmpty())throw error('Execução indisponível.');
+            Map<String,Object> projected=rows[0].getPopulatedFieldsAsMap();
+            result.put('remoteJobId',projected.get('RemoteJobId__c'));
+            User requester=(User)projected.get('CreatedBy');
+            if(requester!=null)result.put('requesterName',requester.Name);
+        }catch(AuraHandledException e){throw e;}
+         catch(Exception e){throw error('Identificação da execução indisponível.');}
+        if(result.get('methodState')=='Complete'){
+            try{
+                DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+                Map<String,Object> page=DTO_ResultArchive.readPage(run,null);
+                result.put('classesCompleted',page.get('classesCompleted'));
+                result.put('classesEnqueued',page.get('classesEnqueued'));
+                result.put('remoteStart',page.get('startTime'));
+                result.put('remoteEnd',page.get('endTime'));
+                result.put('remoteDurationMs',remoteDuration(page.get('startTime'),page.get('endTime')));
+                result.put('timingSource','Archive');
+            }catch(Exception ignored){result.put('timingSource','Unavailable');}
+        }
+        return result;
+    }
+    @AuraEnabled
+    public static Map<String,Object> appMethodIndex(Id branchId,Id executionId,Integer offset){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_ResultArchive.methodIndex(run,offset);}
+        catch(Exception e){throw error('Índice de métodos indisponível ou integridade não confirmada.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> appMethodDetail(Id branchId,Id executionId,String cursor,String resultId){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        if(String.isBlank(resultId)||resultId.length()>80||(cursor!=null&&cursor.length()>80))throw error('Método indisponível.');
+        try{
+            Map<String,Object> page=DTO_ResultArchive.readPage(run,cursor);
+            Map<String,Object> selected;
+            for(Object item:(List<Object>)page.get('items')){
+                Map<String,Object> row=(Map<String,Object>)item;
+                if(resultId.equals((String)row.get('id'))){
+                    if(selected!=null)throw error('Método indisponível.');
+                    selected=row;
+                }
+            }
+            if(selected==null)throw error('Método indisponível.');
+            return new Map<String,Object>{'id'=>selected.get('id'),'message'=>selected.get('message'),'stackTrace'=>selected.get('stackTrace')};
+        }catch(Exception e){throw error('Método indisponível ou integridade não confirmada.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> appCoverageIndex(Id branchId,Id executionId,Integer offset){
+        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        try{return DTO_CoverageArchive.componentIndex(run,offset);}
+        catch(Exception e){throw error('Índice de cobertura indisponível ou integridade não confirmada.');}
+    }
 }
