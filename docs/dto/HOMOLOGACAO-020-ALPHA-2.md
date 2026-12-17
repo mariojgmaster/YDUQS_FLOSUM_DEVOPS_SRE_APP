@@ -4,3 +4,6 @@
 3. Testar busca, filtros, paginação visual quando houver mais de 50 resultados, fechamento/reabertura. Em par sem arquivos completos, botão indisponível. Comparações incompatíveis continuam bloqueadas.
 4. Confirmar regressões de execução, snapshots, cobertura e retenção, sem nova atribuição.
 5. Casos negativos/positivos e duplicidade cobertos em mocks; validar volume de 3.400 métodos e falhas reais posteriormente.
+
+## Correção de compilação
+Action 49962815451: dry-run falhou antes dos testes, pois `end` é identificador reservado no Apex em DTO_ResultArchive.methodIndex. Renomeadas as quatro ocorrências para `endIndex`, sem alterar o algoritmo ou os testes. Os demais erros de dependência derivam dessa falha. Revalidar mesmo manifest e cinco classes de teste; sem alteração de permissões ou credenciais.
