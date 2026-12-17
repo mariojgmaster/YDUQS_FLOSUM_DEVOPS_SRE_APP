@@ -24,10 +24,10 @@
             <template lwc:if={coverageOpen}>
                 <section class="slds-box slds-var-m-top_medium" aria-label="Cobertura atual do target">
                     <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
-                        <h3 class="slds-text-heading_small">Cobertura atual · {coverageTargetName}</h3>
+                        <h3 class="slds-text-heading_small">{coverageTitle}</h3>
                         <lightning-button-icon icon-name="utility:close" alternative-text="Fechar cobertura" onclick={closeCoverage}></lightning-button-icon>
                     </div>
-                    <p class="slds-text-body_small slds-var-m-bottom_small">Cobertura agregada disponível na org. Não é exclusiva de um Job Apex, nem um snapshot histórico. Componentes sem registro de cobertura podem não aparecer.</p>
+                    <p class="slds-text-body_small slds-var-m-bottom_small">{coverageDescription}</p>
                     <template lwc:if={coverageAt}><p class="slds-text-body_small">Consultado em <lightning-formatted-date-time value={coverageAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time> · Página {coveragePageNumber}</p></template>
                     <template lwc:if={coverageBusy}><lightning-spinner alternative-text="Consultando cobertura" size="small"></lightning-spinner></template>
                     <template lwc:if={coverageError}><p class="slds-text-color_error" role="alert">{coverageError}</p></template>
@@ -91,6 +91,28 @@
                             <template lwc:if={canArchive}><lightning-button label={archiveLabel} onclick={requestArchive} disabled={archiveDisabled}></lightning-button></template>
                         </div>
                     </template>
+                    <template lwc:if={snapshotInfo}>
+                        <div class="slds-box slds-var-m-vertical_small">
+                            <h4 class="slds-text-title_bold">Cobertura histórica</h4>
+                            <p>{snapshotText}</p><p>{snapshotInfo.message}</p>
+                            <p class="slds-text-body_small">Captura da cobertura agregada disponível na data da leitura, não exclusiva do job. Execuções antigas recebem uma captura atual, nunca retroativa.</p>
+                            <template lwc:if={snapshotInfo.firstCapturedAt}><p>Início: <lightning-formatted-date-time value={snapshotInfo.firstCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
+                            <template lwc:if={snapshotInfo.lastCapturedAt}><p>Fim: <lightning-formatted-date-time value={snapshotInfo.lastCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
+                            <template lwc:if={canCapture}><lightning-button label={captureLabel} onclick={requestCoverageSnapshot} disabled={managementBusy}></lightning-button></template>
+                            <template lwc:if={canReadHistorical}><lightning-button label="Ver cobertura histórica" onclick={openHistoricalCoverage}></lightning-button></template>
+                            <div class="slds-border_top slds-var-m-top_small slds-var-p-top_small">
+                                <h4 class="slds-text-title_bold">Armazenamento e retenção</h4>
+                                <p>{storageText}</p>
+                                <lightning-combobox label="Prazo para revisão" value={retentionDays} options={retentionOptions} onchange={changeRetention} disabled={managementBusy}></lightning-combobox>
+                                <lightning-button label="Salvar política" onclick={persistRetention} disabled={managementBusy}></lightning-button>
+                                <lightning-button label="Atualizar armazenamento" onclick={refreshManagement} disabled={managementBusy} class="slds-var-m-left_x-small"></lightning-button>
+                                <template lwc:if={retentionReview}><p>Revisar em <lightning-formatted-date-time value={retentionReview} year="numeric" month="2-digit" day="2-digit"></lightning-formatted-date-time></p></template>
+                                <template lwc:if={retentionDue}><p class="slds-text-color_error">Prazo de revisão atingido.</p></template>
+                                <p class="slds-text-body_small">Prazo contado desde a conclusão da execução (ou criação se não houver conclusão). Nenhum arquivo é excluído automaticamente.</p>
+                            </div>
+                        </div>
+                    </template>
+                    <template lwc:if={managementError}><p class="slds-text-color_error" role="alert">{managementError}</p><lightning-button label="Atualizar gestão" onclick={refreshManagement}></lightning-button></template>
                     <template lwc:if={archiveError}><p class="slds-text-color_error" role="alert">{archiveError}</p></template>
                     <template lwc:if={detailBusy}><lightning-spinner alternative-text="Carregando resultados" size="small"></lightning-spinner></template>
                     <template lwc:if={detailError}><p class="slds-text-color_error" role="alert">{detailError}</p></template>

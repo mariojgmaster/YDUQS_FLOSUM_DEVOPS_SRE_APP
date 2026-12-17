@@ -1,0 +1,187 @@
+public with sharing class DTO_CoverageArchive implements Queueable, Database.AllowsCallouts {
+    private static final Integer MAX_PAGES=200;
+    private Id executionId;
+    private Id branchId;
+    private String lease;
+    private class SnapshotException extends Exception {}
+    private DTO_CoverageArchive(Id executionId,Id branchId,String lease){
+        this.executionId=executionId;this.branchId=branchId;this.lease=lease;
+    }
+    private static Map<String,Object> parseManifest(String raw){
+        if(String.isBlank(raw))return new Map<String,Object>{'schema'=>1,'state'=>'NotArchived','count'=>0,'pages'=>new List<Object>()};
+        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(raw);
+        if(n(result.get('schema'))!=1 || !(result.get('pages') instanceof List<Object>))throw new SnapshotException('Manifesto inválido.');
+        return result;
+    }
+    private static Integer n(Object value){return value==null?0:Integer.valueOf(String.valueOf(value));}
+    private static List<Object> pages(Map<String,Object> m){return (List<Object>)m.get('pages');}
+    private static String state(Map<String,Object> m){return (String)m.get('state');}
+    private static Boolean same(String a,String b){return a==null?b==null:a.equals(b);}
+    private static String digest(Blob b){return EncodingUtil.convertToHex(Crypto.generateDigest('SHA-256',b));}
+    private static DTO_TestExecution__c owned(Id id){
+        Id actor=UserInfo.getUserId();
+        List<DTO_TestExecution__c> rows=[SELECT Id, Branch__c, OwnerId, State__c, RemoteJobId__c, CoverageManifest__c,
+            SnapshotManifest__c, RetentionDays__c, CreatedDate, CompletedAt__c FROM DTO_TestExecution__c
+            WHERE Id=:id AND OwnerId=:actor WITH SYSTEM_MODE FOR UPDATE];
+        if(rows.isEmpty())throw new SnapshotException('Execução indisponível.');
+        return rows[0];
+    }
+    private static Boolean terminal(String value){
+        Set<String> states=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
+        return states.contains(value);
+    }
+    private static void save(DTO_TestExecution__c run,Map<String,Object> m){
+        DTO_TestExecution__c patch=new DTO_TestExecution__c(Id=run.Id,CoverageManifest__c=JSON.serialize(m));
+        update as system patch;run.CoverageManifest__c=patch.CoverageManifest__c;
+    }
+    private static Boolean canQueue(){
+        return Limits.getQueueableJobs()<Limits.getLimitQueueableJobs() &&
+            (!System.isQueueable() || !AsyncInfo.hasMaxStackDepth() || AsyncInfo.getCurrentQueueableStackDepth()<AsyncInfo.getMaximumQueueableStackDepth());
+    }
+    private static void enqueue(DTO_TestExecution__c run,Map<String,Object> m){
+        String token=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
+        Id job=System.enqueueJob(new DTO_CoverageArchive(run.Id,run.Branch__c,token));
+        m.put('lease',token);m.put('job',job==null?null:String.valueOf(job));m.put('state','Collecting');
+    }
+    private static Boolean owns(Map<String,Object> m,String token){
+        return state(m)=='Collecting'&&!String.isBlank(token)&&same((String)m.get('lease'),token);
+    }
+    private static Map<String,Object> status(Map<String,Object> m){
+        return new Map<String,Object>{'state'=>state(m),'count'=>n(m.get('count')),'pages'=>pages(m).size(),
+            'firstCapturedAt'=>m.get('firstCapturedAt'),'lastCapturedAt'=>m.get('lastCapturedAt'),'message'=>m.get('message')};
+    }
+    public static Map<String,Object> begin(Id id){
+        DTO_TestExecution__c run=owned(id);
+        if(!terminal(run.State__c)||String.isBlank(run.RemoteJobId__c))throw new SnapshotException('Execução não concluída.');
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        if(state(m)=='Complete'||state(m)=='Incomplete')return status(m);
+        if(state(m)=='Collecting'&&!String.isBlank((String)m.get('job'))){
+            String job=(String)m.get('job');
+            List<AsyncApexJob> jobs=[SELECT Status FROM AsyncApexJob WHERE Id=:job WITH SYSTEM_MODE LIMIT 1];
+            Set<String> active=new Set<String>{'Holding','Queued','Preparing','Processing'};
+            if(!jobs.isEmpty()&&active.contains(jobs[0].Status))return status(m);
+        }
+        if(!canQueue())return status(m);
+        enqueue(run,m);m.put('message','Captura solicitada.');save(run,m);return status(m);
+    }
+    public static Boolean tryStart(Id id){
+        if(!canQueue())return false;
+        Savepoint sp=Database.setSavepoint();
+        try{
+            Map<String,Object> result=begin(id);
+            return result.get('state')=='Collecting'||result.get('state')=='Complete';
+        }catch(Exception e){Database.rollback(sp);return false;}
+    }
+    private static void stop(Map<String,Object> m,String nextState,String message){
+        m.put('state',nextState);m.put('message',message);m.put('lease',null);m.put('job',null);
+    }
+    public void execute(QueueableContext context){
+        Savepoint sp;
+        try{
+            DTO_TestExecution__c run=DTO_ExecutionController.getDetailRun(branchId,executionId);
+            Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+            if(!owns(m,lease))return;
+            String cursor=(String)m.get('cursor');
+            Map<String,Object> page=DTO_ExecutionController.remoteCoverageForArchive(run,cursor);
+            DTO_TestExecution__c current=owned(executionId);
+            m=parseManifest(current.CoverageManifest__c);
+            if(!owns(m,lease)||!same((String)m.get('cursor'),cursor))return;
+            sp=Database.setSavepoint();
+            append(current,m,page,cursor);
+            if(state(m)=='Collecting'){
+                if(Test.isRunningTest()||!canQueue())stop(m,'Paused','Captura pausada. Retome para concluir.');
+                else enqueue(current,m);
+            }
+            save(current,m);
+        }catch(Exception e){
+            if(sp!=null)Database.rollback(sp);
+            try{
+                DTO_TestExecution__c current=owned(executionId);
+                Map<String,Object> m=parseManifest(current.CoverageManifest__c);
+                if(owns(m,lease)){stop(m,'Paused','Captura interrompida. Confira o target e retome; nenhum teste será repetido.');save(current,m);}
+            }catch(Exception ignored){throw new SnapshotException('Não foi possível registrar a pausa.');}
+        }
+    }
+    @TestVisible private static void append(DTO_TestExecution__c run,Map<String,Object> m,Map<String,Object> page,String cursor){
+        if(state(m)!='Collecting'||!same((String)m.get('cursor'),cursor)||pages(m).size()>=MAX_PAGES||
+            page.get('source')!='ApexCodeCoverageAggregate'||page.get('capturedAt')==null)throw new SnapshotException('Página inválida.');
+        List<Map<String,Object>> items=(List<Map<String,Object>>)page.get('items');
+        if(items==null||items.size()>50)throw new SnapshotException('Página inválida.');
+        String next=(String)page.get('nextCursor');
+        if(next!=null&&(items.isEmpty()||same(next,cursor)||!same(next,(String)items[items.size()-1].get('id'))))
+            throw new SnapshotException('Cursor inválido.');
+        // An empty terminal page is meaningful: no aggregate rows were returned.
+        Blob data=Blob.valueOf(JSON.serialize(page));
+        if(data.size()>2000000)throw new SnapshotException('Página excede limite.');
+        String title='DTO_'+run.Id+'_coverage_'+(pages(m).size()+1);
+        ContentVersion version=new ContentVersion(Title=title,PathOnClient=title+'.json',VersionData=data);
+        insert as user version;
+        pages(m).add(new Map<String,Object>{'version'=>String.valueOf(version.Id),'sha256'=>digest(data),
+            'cursor'=>cursor,'next'=>next,'count'=>items.size()});
+        m.put('count',n(m.get('count'))+items.size());m.put('cursor',next);
+        if(m.get('firstCapturedAt')==null)m.put('firstCapturedAt',page.get('capturedAt'));
+        m.put('lastCapturedAt',page.get('capturedAt'));
+        if(next==null)stop(m,'Complete','Captura agregada concluída; não é cobertura exclusiva do job.');
+        else if(pages(m).size()>=MAX_PAGES)stop(m,'Incomplete','Limite atingido; captura parcial preservada.');
+        else m.put('message','Capturando cobertura agregada.');
+    }
+    public static Map<String,Object> readPage(DTO_TestExecution__c run,String cursor){
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        if(state(m)!='Complete')throw new SnapshotException('Captura não concluída.');
+        Map<String,Object> ref;
+        for(Object item:pages(m)){
+            Map<String,Object> candidate=(Map<String,Object>)item;
+            if(same((String)candidate.get('cursor'),cursor)){ref=candidate;break;}
+        }
+        if(ref==null)throw new SnapshotException('Página indisponível.');
+        Id version=Id.valueOf((String)ref.get('version'));Id actor=UserInfo.getUserId();
+        List<ContentVersion> files=[SELECT VersionData FROM ContentVersion WHERE Id=:version AND CreatedById=:actor WITH USER_MODE LIMIT 1];
+        if(files.isEmpty()||digest(files[0].VersionData)!=(String)ref.get('sha256'))throw new SnapshotException('Integridade divergente.');
+        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(files[0].VersionData.toString());
+        List<Object> items=(List<Object>)result.get('items');
+        if(items==null||items.size()!=n(ref.get('count'))||!same((String)result.get('nextCursor'),(String)ref.get('next')))
+            throw new SnapshotException('Conteúdo inválido.');
+        result.put('source','CoverageArchive');return result;
+    }
+    private static Set<Id> versions(Map<String,Object> m){
+        Set<Id> ids=new Set<Id>();
+        for(Object item:pages(m))ids.add(Id.valueOf((String)((Map<String,Object>)item).get('version')));
+        return ids;
+    }
+    @TestVisible private static Boolean validDays(Integer days){
+        Set<Integer> allowed=new Set<Integer>{0,90,180,365,730};
+        return allowed.contains(days);
+    }
+    @TestVisible private static Map<String,Object> retention(DTO_TestExecution__c run){
+        Integer days=run.RetentionDays__c==null?0:run.RetentionDays__c.intValue();
+        if(!validDays(days))throw new SnapshotException('Política inválida.');
+        Datetime basis=run.CompletedAt__c==null?run.CreatedDate:run.CompletedAt__c;
+        Datetime reviewAt=days==0||basis==null?null:basis.addDays(days);
+        return new Map<String,Object>{'days'=>days,'reviewAt'=>reviewAt,'due'=>reviewAt!=null&&reviewAt<=System.now()};
+    }
+    public static Map<String,Object> setRetention(Id id,Integer days){
+        if(!validDays(days))throw new SnapshotException('Prazo inválido.');
+        DTO_TestExecution__c run=owned(id);
+        if(!terminal(run.State__c))throw new SnapshotException('Execução não concluída.');
+        DTO_TestExecution__c patch=new DTO_TestExecution__c(Id=id,RetentionDays__c=days);
+        update as system patch;run.RetentionDays__c=days;
+        return retention(run);
+    }
+    public static Map<String,Object> management(DTO_TestExecution__c run){
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        Map<String,Object> result=status(m);
+        result.put('retention',retention(run));
+        Set<Id> ids=versions(m);ids.addAll(versions(parseManifest(run.SnapshotManifest__c)));
+        result.put('fileCount',ids.size());
+        Id actor=UserInfo.getUserId();Long bytes=0;Integer found=0;
+        try{
+            if(!ids.isEmpty()){
+                for(ContentVersion v:[SELECT Id, ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE]){
+                    if(v.ContentSize!=null){bytes+=v.ContentSize;found++;}
+                }
+            }
+            result.put('visibleBytes',bytes);result.put('visibleFiles',found);result.put('sizeComplete',found==ids.size());
+        }catch(Exception e){result.put('sizeComplete',false);}
+        return result;
+    }
+}
