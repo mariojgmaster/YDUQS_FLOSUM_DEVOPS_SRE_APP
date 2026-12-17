@@ -150,7 +150,7 @@ def _reviewed_test_methods(test_class, root):
     try:
         body = source.read_text(encoding="utf-8")
         if len(body)>200_000: return set()
-        return set(re.findall(r"@IsTest\s+static\s+void\s+([A-Za-z][A-Za-z0-9_]*)\s*\(", body))
+        return set(re.findall(r"@IsTest(?:\(SeeAllData\s*=\s*true\))?\s+static\s+void\s+([A-Za-z][A-Za-z0-9_]*)\s*\(", body, flags=re.IGNORECASE))
     except (OSError,ValueError):
         return set()
 
