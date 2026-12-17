@@ -2,10 +2,14 @@ import { createElement } from 'lwc';
 import Component from 'c/dtoConnectionPanel';
 import listTargets from '@salesforce/apex/DTO_ConnectionController.listTargets';
 import testConnection from '@salesforce/apex/DTO_ConnectionController.testConnection';
+import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
+import regressionAvailable from '@salesforce/apex/DTO_ExecutionController.regressionAvailable';
 import startTest from '@salesforce/apex/DTO_ExecutionController.startTest';
 import listExecutions from '@salesforce/apex/DTO_ExecutionController.listExecutions';
 jest.mock('@salesforce/apex/DTO_ConnectionController.listTargets',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ConnectionController.testConnection',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.startExecution',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.regressionAvailable',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.startTest',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.listExecutions',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.resumeMonitoring',()=>({default:jest.fn()}),{virtual:true});
@@ -14,7 +18,7 @@ function mount(){const e=createElement('c-dto-connection-panel',{is:Component});
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
 function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
 describe('DTO connectivity and runner',()=>{
- beforeEach(()=>{jest.clearAllMocks();listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
+ beforeEach(()=>{jest.clearAllMocks();regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
  it('requires a target and probes only on click',async()=>{
   const e=mount();await flush();expect(testConnection).not.toHaveBeenCalled();
@@ -37,5 +41,18 @@ describe('DTO connectivity and runner',()=>{
  it('renders persisted status and counts',async()=>{
   listExecutions.mockResolvedValue([{Id:'r1',Name:'DTO-000001',Target__r:{Name:'Sandbox'},ClassName__c:'SampleTest',State__c:'Passed',MethodsEnqueued__c:2,MethodsCompleted__c:2,MethodsFailed__c:0}]);
   const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Passed');expect(e.shadowRoot.textContent).toContain('2 / 2');
+ });
+ it('requires explicit confirmation and omits class for RunLocalTests',async()=>{
+  regressionAvailable.mockResolvedValue(true);startExecution.mockResolvedValue('run2');
+  const e=mount();await flush();select(e);await flush();
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(c=>c.label==='Escopo dos testes');
+  combo.dispatchEvent(new CustomEvent('change',{detail:{value:'RunLocalTests'}}));await flush();
+  expect(button(e,'Executar teste').disabled).toBe(true);
+  const input=[...e.shadowRoot.querySelectorAll('lightning-input')].find(c=>c.label==='Confirmo a execução completa no target selecionado');
+  input.checked=true;input.dispatchEvent(new CustomEvent('change'));await flush();
+  expect(button(e,'Executar teste').disabled).toBe(false);
+  button(e,'Executar teste').click();await flush();
+  expect(startExecution).toHaveBeenCalledWith({branchId:'branch1',targetId:'target1',testLevel:'RunLocalTests',className:null,phase:'Standalone',collectCoverage:false,confirmed:true});
+  expect(startTest).not.toHaveBeenCalled();
  });
 });

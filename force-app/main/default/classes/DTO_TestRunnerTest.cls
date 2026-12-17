@@ -4,6 +4,7 @@ private class DTO_TestRunnerTest {
     private static final String JOB = '707000000000001';
     private class RemoteMock implements HttpCalloutMock {
         String remoteOrg; Boolean sandbox; Integer postCode; String postBody; String summary; String edition = 'Enterprise Edition';
+        String expectedLevel = 'RunSpecifiedTests'; Boolean coverage = false; Integer posts = 0;
         RemoteMock(String org, Boolean sb, Integer code, String body, String summary) {
             remoteOrg=org; sandbox=sb; postCode=code; postBody=body; this.summary=summary;
         }
@@ -13,9 +14,13 @@ private class DTO_TestRunnerTest {
             System.assert(req.getEndpoint().startsWith('callout:DTO_Test/services/data/v67.0/'));
             if(req.getMethod()=='POST') {
                 Map<String,Object> body=(Map<String,Object>)JSON.deserializeUntyped(req.getBody());
-                System.assertEquals('RunSpecifiedTests',body.get('testLevel'));
-                System.assertEquals('SampleTest',body.get('classNames'));
-                System.assertEquals('true',body.get('skipCodeCoverage'));
+                posts++;
+                System.assertEquals(expectedLevel,body.get('testLevel'));
+                if (expectedLevel == 'RunLocalTests') System.assert(!body.containsKey('classNames'));
+                else System.assertEquals('SampleTest',body.get('classNames'));
+                System.assertEquals(coverage ? 'false' : 'true',body.get('skipCodeCoverage'));
+                System.assertEquals('Apex',((List<Object>)body.get('testCategory'))[0]);
+                System.assert(!body.containsKey('maxFailedTests'));
                 res.setStatusCode(postCode); res.setBody(postBody);
             } else if(req.getEndpoint().contains('/tooling/query')) {
                 System.assert(req.getEndpoint().contains('ApexTestRunResult'));
@@ -115,5 +120,35 @@ private class DTO_TestRunnerTest {
         System.assertEquals(false,DTO_TestRunner.validClass(''));
         System.assertEquals(false,DTO_TestRunner.validCredential('DTO_Test/path'));
         System.assert(DTO_TestRunner.validCredential('DTO_Test'));
+    }
+    @IsTest static void localTestsPayloadAndAdaptivePolling() {
+        RemoteMock localMock = new RemoteMock(ORG,true,200,JSON.serialize(JOB),'{"records":[]}');
+        localMock.expectedLevel='RunLocalTests'; localMock.coverage=true;
+        Test.setMock(HttpCalloutMock.class,localMock);
+        DTO_TestExecution__c run=sample('Requested');
+        run.ClassName__c=null;run.TestLevel__c='RunLocalTests';run.CollectCoverage__c=true;
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals('Queued',run.State__c);
+        System.assertEquals(1,localMock.posts);
+        System.assertEquals(1,DTO_TestRunner.pollDelay(run));
+        run.PollCount__c=30;
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals(2,DTO_TestRunner.pollDelay(run));
+        run.PollCount__c=89;
+        System.assertEquals(5,DTO_TestRunner.pollDelay(run));
+        System.assertEquals(false,DTO_TestRunner.advance(run));
+        System.assertEquals('MonitoringPaused',run.State__c);
+        System.assertNotEquals(null,run.ActiveKey__c);
+        System.assertEquals(1,localMock.posts);
+    }
+    @IsTest static void rejectsInvalidLocalScopeWithoutPost() {
+        DTO_TestExecution__c run=sample('Requested');
+        run.TestLevel__c='RunLocalTests';
+        mock(ORG,true,200,JSON.serialize(JOB),'{"records":[]}');
+        System.assertEquals(false,DTO_TestRunner.advance(run));
+        System.assertEquals('OperationalError',run.State__c);
+        run=sample('Requested');run.TestLevel__c='RunAllTestsInOrg';
+        System.assertEquals(false,DTO_TestRunner.advance(run));
+        System.assertEquals('OperationalError',run.State__c);
     }
 }
