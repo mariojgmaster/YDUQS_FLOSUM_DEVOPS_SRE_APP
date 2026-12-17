@@ -11,9 +11,7 @@
                     <div class="fields">
                         <lightning-input label="Nome do target" value={form.name} maxlength="80" required onchange={changeName} disabled={busy}></lightning-input>
                         <lightning-input label="Named Credential (API Name)" value={form.credential} maxlength="80" placeholder="DTO_..." required onchange={changeCredential} disabled={busy}></lightning-input>
-                        <lightning-input label="Buscar organização Flosum" type="search" value={term} onchange={changeTerm} disabled={busy}></lightning-input>
-                        <div class="field-action"><lightning-button label="Buscar organizações" onclick={findOrganizations} disabled={busy}></lightning-button></div>
-                        <lightning-combobox label="Organização Flosum" value={form.organizationId} options={organizationOptions} placeholder="Selecione uma organização" required onchange={changeOrganization} disabled={busy}></lightning-combobox>
+                        <c-dto-record-lookup label="Organização Flosum" value={form.organizationId} options={organizationOptions} placeholder="Buscar organização Flosum…" required remote result-term={orgResultTerm} loading={orgLoading} search-error={orgError} onsearch={findOrganizations} onchange={changeOrganization} disabled={busy}></c-dto-record-lookup>
                         <lightning-input type="checkbox" label="Target ativo (Enabled)" checked={form.enabled} onchange={changeEnabled} disabled={busy}></lightning-input>
                     </div>
                     <p class="muted">Configure a Named Credential no Setup. Nenhuma credencial secreta é solicitada. Desativar impede novos testes e conserva o histórico.</p>

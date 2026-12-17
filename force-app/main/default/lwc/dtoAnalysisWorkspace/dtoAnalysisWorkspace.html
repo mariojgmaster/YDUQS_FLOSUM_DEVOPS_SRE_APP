@@ -27,10 +27,10 @@
                 <section class="panel">
                     <h2>Selecionar execuções</h2>
                     <div class="filters cols4">
-                        <lightning-combobox label="Branch" data-field="branch" value={branch} options={branchOptions} onchange={changeBranch} disabled={busy} placeholder="Selecione a Branch"></lightning-combobox>
-                        <lightning-combobox label="Target" data-field="target" value={pairTarget} options={pairTargetOptions} onchange={changePairTarget} disabled={pairTargetDisabled} placeholder="Selecione o target"></lightning-combobox>
-                        <lightning-combobox label="Pre-Deployment" data-field="pre" value={preId} options={preOptions} onchange={changePre} disabled={pairRunDisabled} placeholder="Selecione o Pre"></lightning-combobox>
-                        <lightning-combobox label="Post-Deployment" data-field="post" value={postId} options={postOptions} onchange={changePost} disabled={pairRunDisabled} placeholder="Selecione o Post"></lightning-combobox>
+                        <c-dto-record-lookup label="Branch" data-field="branch" value={branch} options={branchOptions} onchange={changeBranch} disabled={busy} placeholder="Selecione a Branch"></c-dto-record-lookup>
+                        <c-dto-record-lookup label="Target" data-field="target" value={pairTarget} options={pairTargetOptions} onchange={changePairTarget} disabled={pairTargetDisabled} placeholder="Selecione o target"></c-dto-record-lookup>
+                        <c-dto-record-lookup label="Pre-Deployment" data-field="pre" value={preId} options={preOptions} onchange={changePre} disabled={pairRunDisabled} placeholder="Selecione o Pre"></c-dto-record-lookup>
+                        <c-dto-record-lookup label="Post-Deployment" data-field="post" value={postId} options={postOptions} onchange={changePost} disabled={pairRunDisabled} placeholder="Selecione o Post"></c-dto-record-lookup>
                     </div>
                     <p class="muted">Execuções concluídas, distintas, com escopos equivalentes e a mesma identidade de organização.</p>
                     <template lwc:if={comparisonMode}><div class="actions"><lightning-button variant="brand" label="Comparar" onclick={runComparison} disabled={pairDisabled}></lightning-button></div></template>
@@ -83,7 +83,7 @@
                                         <template lwc:else><div class="notice warning">Vínculo histórico existente, indisponível para este par. Não pode ser sobrescrito.</div></template>
                                     </template>
                                     <template lwc:else>
-                                        <lightning-combobox label="Metadata Log elegível" value={logId} options={candidateOptions} onchange={changeLog} disabled={evidenceLocked} placeholder="Selecione manualmente"></lightning-combobox>
+                                        <c-dto-record-lookup label="Metadata Log elegível" value={logId} options={candidateOptions} onchange={changeLog} disabled={evidenceLocked} placeholder="Selecione manualmente"></c-dto-record-lookup>
                                         <lightning-input type="checkbox" label="Confirmo a associação histórica a este deployment" checked={confirmed} onchange={changeConfirmed} disabled={evidenceLocked}></lightning-input>
                                         <div class="actions"><lightning-button label="Associar deployment" variant="brand" onclick={linkDeployment} disabled={associationDisabled}></lightning-button></div>
                                     </template>
@@ -101,8 +101,8 @@
                         <lightning-tab label="Cobertura histórica" value="historical" onactive={changeCoverageTab}></lightning-tab>
                     </lightning-tabset>
                     <div class="filters cols3">
-                        <lightning-combobox label="Target" value={coverageTarget} options={coverageTargetOptions} onchange={changeCoverageTarget} disabled={busy} placeholder="Selecione o target"></lightning-combobox>
-                        <template lwc:if={historical}><lightning-combobox label="Execução" value={coverageRun} options={coverageRunOptions} onchange={changeCoverageRun} disabled={coverageRunDisabled} placeholder="Selecione a execução"></lightning-combobox></template>
+                        <c-dto-record-lookup label="Target" value={coverageTarget} options={coverageTargetOptions} onchange={changeCoverageTarget} disabled={busy} placeholder="Selecione o target"></c-dto-record-lookup>
+                        <template lwc:if={historical}><c-dto-record-lookup label="Execução" value={coverageRun} options={coverageRunOptions} onchange={changeCoverageRun} disabled={coverageRunDisabled} placeholder="Selecione a execução"></c-dto-record-lookup></template>
                         <div class="filter-action"><lightning-button label="Consultar" variant="brand" onclick={consultCoverage} disabled={consultDisabled}></lightning-button></div>
                     </div>
                     <p class="muted">A consulta não inicia testes nem uma nova captura. Os dados são agregados e a janela de leitura não é atômica.</p>
@@ -117,8 +117,8 @@
             </template>
             <template lwc:if={reportsMode}>
                 <section class="panel">
-                    <template lwc:if={historyReport}><div class="filters cols4"><lightning-combobox label="Branch" value={reportBranch} options={reportBranchOptions} onchange={changeReportBranch} disabled={busy}></lightning-combobox><lightning-combobox label="Target" value={reportTarget} options={reportTargetOptions} onchange={changeReportTarget} disabled={busy}></lightning-combobox><lightning-combobox label="Estado" value={reportState} options={reportStateOptions} onchange={changeReportState} disabled={busy}></lightning-combobox><lightning-combobox label="Fase" value={reportPhase} options={reportPhaseOptions} onchange={changeReportPhase} disabled={busy}></lightning-combobox></div></template>
-                    <template lwc:if={archiveReport}><div class="filters cols3"><lightning-combobox label="Target" value={archiveTarget} options={archiveTargetOptions} onchange={changeArchiveTarget} disabled={busy} placeholder="Selecione o target"></lightning-combobox><lightning-combobox label="Execução arquivada" value={archiveRun} options={archiveRunOptions} onchange={changeArchiveRun} disabled={archiveRunDisabled} placeholder="Selecione a execução"></lightning-combobox></div></template>
+                    <template lwc:if={historyReport}><div class="filters cols4"><c-dto-record-lookup empty-value="all" label="Branch" value={reportBranch} options={reportBranchOptions} onchange={changeReportBranch} disabled={busy}></c-dto-record-lookup><c-dto-record-lookup empty-value="all" label="Target" value={reportTarget} options={reportTargetOptions} onchange={changeReportTarget} disabled={busy}></c-dto-record-lookup><lightning-combobox label="Estado" value={reportState} options={reportStateOptions} onchange={changeReportState} disabled={busy}></lightning-combobox><lightning-combobox label="Fase" value={reportPhase} options={reportPhaseOptions} onchange={changeReportPhase} disabled={busy}></lightning-combobox></div></template>
+                    <template lwc:if={archiveReport}><div class="filters cols3"><c-dto-record-lookup label="Target" value={archiveTarget} options={archiveTargetOptions} onchange={changeArchiveTarget} disabled={busy} placeholder="Selecione o target"></c-dto-record-lookup><c-dto-record-lookup label="Execução arquivada" value={archiveRun} options={archiveRunOptions} onchange={changeArchiveRun} disabled={archiveRunDisabled} placeholder="Selecione a execução"></c-dto-record-lookup></div></template>
                     <template lwc:if={consolidatedReport}><div class="checks"><lightning-input type="checkbox" label="Incluir comparação nominal" checked={includeMethods} onchange={changeIncludeMethods} disabled={busy}></lightning-input><lightning-input type="checkbox" label="Incluir comparação de cobertura" checked={includeCoverage} onchange={changeIncludeCoverage} disabled={busy}></lightning-input><lightning-input type="checkbox" label="Consultar evidência de deployment" checked={includeEvidence} onchange={changeIncludeEvidence} disabled={busy}></lightning-input></div></template>
                     <p class="muted">Formato: {selectedReport.format}. Dados revalidados ao gerar o arquivo. Nenhum arquivo parcial será disponibilizado.</p>
                     <div class="actions"><lightning-button variant="brand" icon-name="utility:download" label="Gerar relatório" onclick={generateReport} disabled={reportDisabled}></lightning-button></div>

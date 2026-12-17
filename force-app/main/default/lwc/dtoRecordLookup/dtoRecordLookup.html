@@ -1,0 +1,39 @@
+<template>
+    <div class="slds-form-element">
+        <label class="slds-form-element__label" for="lookup-input"><template lwc:if={required}><abbr class="slds-required" title="Obrigatório">*</abbr></template>{label}</label>
+        <div class="slds-form-element__control">
+            <template lwc:if={hasSelected}>
+                <div class="selected slds-grid slds-wrap">
+                    <template for:each={selected} for:item="record">
+                        <span class="slds-pill" key={record.value}><lightning-icon icon-name="utility:record" size="x-small" class="record-icon"></lightning-icon><span class="slds-pill__label" title={record.label}>{record.label}</span><lightning-button-icon icon-name="utility:close" variant="bare" size="small" alternative-text="Remover seleção" title="Remover seleção" data-value={record.value} onclick={remove} disabled={disabled}></lightning-button-icon></span>
+                    </template>
+                </div>
+            </template>
+            <template lwc:if={showInput}>
+                <div class={rootClass}>
+                    <div class="slds-combobox__form-element slds-input-has-icon slds-input-has-icon_right">
+                        <input id="lookup-input" type="text" class="slds-input slds-combobox__input" role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={expanded} aria-controls="lookup-results" aria-activedescendant={activeId} aria-required={required} autocomplete="off" placeholder={effectivePlaceholder} disabled={disabled} value={term} onfocus={open} onclick={open} oninput={handleInput} onchange={stopNativeChange} onkeydown={handleKey} onblur={close}/>
+                        <lightning-icon icon-name="utility:search" size="x-small" class="slds-input__icon slds-input__icon_right search-icon"></lightning-icon>
+                    </div>
+                    <template lwc:if={expanded}>
+                        <div class="slds-dropdown slds-dropdown_fluid result-list">
+                            <ul id="lookup-results" class="slds-listbox slds-listbox_vertical" role="listbox" aria-label={label} aria-multiselectable={multiple}>
+                                <template for:each={rows} for:item="row">
+                                    <li key={row.value} role="presentation" class="slds-listbox__item"><div id={row.domId} role="option" aria-selected={row.selected} class={row.css} data-value={row.value} onmousedown={preventBlur} onclick={selectOption}>
+                                        <span class="slds-media__figure"><lightning-icon icon-name="utility:record" size="x-small"></lightning-icon></span><span class="slds-media__body"><span class="slds-truncate" title={row.label}>{row.label}</span><template lwc:if={row.description}><span class="slds-listbox__option-meta slds-listbox__option-meta_entity">{row.description}</span></template></span>
+                                    </div></li>
+                                </template>
+                            </ul>
+                            <div class="slds-assistive-text" aria-live="polite">{label}</div>
+                            <template lwc:if={tooShort}><div class="hint" role="status">{minimumHint}</div></template>
+                            <template lwc:elseif={waiting}><div class="hint" role="status">Buscando registros…</div></template>
+                            <template lwc:elseif={visibleError}><div class="hint slds-text-color_error" role="alert">{visibleError}</div></template>
+                            <template lwc:elseif={hasRows}><template lwc:if={truncated}><div class="hint">Refine a busca para ver mais registros.</div></template></template>
+                            <template lwc:else><div class="hint" role="status">Nenhum registro encontrado.</div></template>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </div>
+</template>

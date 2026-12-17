@@ -44,7 +44,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.dashboardPage',()=>({default
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-legacy-workspace',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
-function select(e){e.shadowRoot.querySelector('lightning-combobox').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
+function select(e){e.shadowRoot.querySelector('c-dto-record-lookup').dispatchEvent(new CustomEvent('change',{detail:{value:'target1'}}));}
 describe('DTO connectivity and runner',()=>{
  beforeEach(()=>{jest.clearAllMocks();snapshotManagement.mockResolvedValue({state:'NotArchived',count:0,pages:0,fileCount:0,visibleFiles:0,visibleBytes:0,sizeComplete:true,canManageRetention:true,retention:{days:0,due:false}});archiveStatus.mockResolvedValue({state:'NotArchived',count:0,pages:0,expected:32});regressionAvailable.mockResolvedValue(false);listTargets.mockResolvedValue([{Id:'target1',Name:'Sandbox'}]);listExecutions.mockResolvedValue([]);});
  afterEach(()=>{document.body.innerHTML='';});
@@ -73,7 +73,7 @@ describe('DTO connectivity and runner',()=>{
  it('requires explicit confirmation and omits class for RunLocalTests',async()=>{
   regressionAvailable.mockResolvedValue(true);startExecution.mockResolvedValue('run2');
   const e=mount();await flush();select(e);await flush();
-  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(c=>c.label==='Escopo dos testes');
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')].find(c=>c.label==='Escopo dos testes');
   combo.dispatchEvent(new CustomEvent('change',{detail:{value:'RunLocalTests'}}));await flush();
   expect(button(e,'Executar teste').disabled).toBe(true);
   const input=[...e.shadowRoot.querySelectorAll('lightning-input')].find(c=>c.label==='Confirmo a execução completa no target selecionado');
@@ -131,7 +131,7 @@ describe('DTO connectivity and runner',()=>{
   button(e,'Ver cobertura histórica').click();await flush();
   expect(historicalCoveragePage).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1',afterId:null});
   expect(coveragePage).not.toHaveBeenCalled();
-  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(c=>c.label==='Prazo para revisão');
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')].find(c=>c.label==='Prazo para revisão');
   combo.dispatchEvent(new CustomEvent('change',{detail:{value:'90'}}));await flush();
   button(e,'Salvar política').click();await flush();
   expect(saveRetention).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1',days:90});
@@ -143,7 +143,7 @@ describe('DTO connectivity and runner',()=>{
   listExecutions.mockResolvedValue([{Id:'pre',Name:'DTO-001',ExecutionPhase__c:'Pre-Deployment',State__c:'Passed',TestLevel__c:'RunLocalTests'},{Id:'post',Name:'DTO-002',ExecutionPhase__c:'Post-Deployment',State__c:'Failed',TestLevel__c:'RunLocalTests'}]);
   compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:32,failed:0},post:{name:'DTO-002',state:'Failed',completed:33,failed:2},methodsDelta:1,failuresDelta:2});
   const e=mount();await flush();button(e,'Comparar Pre × Post').click();await flush();
-  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox')];
+  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')];
   combos.find(c=>c.label==='Pre-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'pre'}}));
   combos.find(c=>c.label==='Post-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'post'}}));await flush();
   expect(compareExecutions).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ describe('DTO connectivity and runner',()=>{
   listExecutions.mockResolvedValue([{Id:'pre',Name:'DTO-001',ExecutionPhase__c:'Pre-Deployment',State__c:'Passed',TestLevel__c:'RunLocalTests'},{Id:'post',Name:'DTO-002',ExecutionPhase__c:'Post-Deployment',State__c:'Failed',TestLevel__c:'RunLocalTests'}]);
   compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:preCount,archiveState:'Complete',coverage},post:{name:'DTO-002',state:'Failed',completed:postCount,archiveState:'Complete',coverage}});
   const e=mount();await flush();button(e,'Comparar Pre × Post').click();await flush();
-  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox')];
+  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')];
   combos.find(c=>c.label==='Pre-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'pre'}}));
   combos.find(c=>c.label==='Post-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'post'}}));await flush();
   button(e,'Comparar execuções').click();await flush();return e;
@@ -196,7 +196,7 @@ describe('DTO connectivity and runner',()=>{
   deploymentCandidates.mockResolvedValue({candidates:[{id:'log1',name:'Deployment fixture',completedAt:'2026-01-01'}],observedJobs:1,ambiguous:false,unconfirmedLogs:0});
   associateDeployment.mockResolvedValue({id:'log1',name:'Deployment fixture',associatedAt:'2026-01-01'});
   button(e,'Consultar deployments').click();await flush();
-  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(x=>x.label==='Metadata Log');
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')].find(x=>x.label==='Metadata Log');
   combo.dispatchEvent(new CustomEvent('change',{detail:{value:'log1'}}));await flush();
   expect(associateDeployment).not.toHaveBeenCalled();
   button(e,'Confirmar vínculo').click();await flush();

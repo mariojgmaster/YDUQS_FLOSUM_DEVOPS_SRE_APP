@@ -24,7 +24,7 @@ jest.mock('lightning/navigation',()=>{
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 const button=(e,label)=>Array.from(e.shadowRoot.querySelectorAll('lightning-button')).find(b=>b.label===label);
 function mount(branch='branch1'){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId=branch;document.body.appendChild(e);return e;}
-function combo(e,label,value){const c=Array.from(e.shadowRoot.querySelectorAll('lightning-combobox')).find(x=>x.label===label);c.dispatchEvent(new CustomEvent('change',{detail:{value}}));}
+function combo(e,label,value){const c=Array.from(e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')).find(x=>x.label===label);c.dispatchEvent(new CustomEvent('change',{detail:{value}}));}
 function input(e,label,value,checked){const c=Array.from(e.shadowRoot.querySelectorAll('lightning-input')).find(x=>x.label===label);c.value=value;if(checked!==undefined)c.checked=checked;c.dispatchEvent(new CustomEvent('change'));}
 async function expand(e){button(e,'Executar testes').click();await flush();}
 const doneRun={id:'run1',name:'DTO-1',state:'Passed',completed:4,enqueued:4,failed:0,targetName:'Sandbox',phase:'Standalone',methodState:'Complete',coverageState:'NotArchived',coverageRequested:false};
@@ -37,7 +37,7 @@ describe('I2 Branch launch and persisted progress',()=>{
  });
  it('starts collapsed, no target probe or POST, then expands with blank manual selection',async()=>{
   const e=mount();await flush();expect(button(e,'Executar testes')).toBeDefined();
-  expect(e.shadowRoot.querySelector('lightning-combobox')).toBeNull();expect(branchTargets).not.toHaveBeenCalled();expect(branchProbe).not.toHaveBeenCalled();expect(startExecution).not.toHaveBeenCalled();
+  expect(e.shadowRoot.querySelector('c-dto-record-lookup')).toBeNull();expect(branchTargets).not.toHaveBeenCalled();expect(branchProbe).not.toHaveBeenCalled();expect(startExecution).not.toHaveBeenCalled();
   await expand(e);expect(branchTargets).toHaveBeenCalledWith({branchId:'branch1'});expect(button(e,'Iniciar execução').disabled).toBe(true);expect(branchProbe).not.toHaveBeenCalled();
  });
  it('probes automatically, retains current result after out-of-order response, and requires explicit submit',async()=>{

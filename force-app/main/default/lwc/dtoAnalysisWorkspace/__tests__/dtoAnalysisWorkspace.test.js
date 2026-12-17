@@ -33,7 +33,7 @@ it('requires manual selection; does not consult target or comparison automatical
 });
 it('lists coverage targets without remote callout until consult',async()=>{
  const e=await mount('coverage');expect(targets).toHaveBeenCalled();expect(remote).not.toHaveBeenCalled();
- const target=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(b=>b.label==='Target');target.dispatchEvent(new CustomEvent('change',{detail:{value:'t'}}));await flush();
+ const target=[...e.shadowRoot.querySelectorAll('lightning-combobox,c-dto-record-lookup')].find(b=>b.label==='Target');target.dispatchEvent(new CustomEvent('change',{detail:{value:'t'}}));await flush();
  remote.mockResolvedValue({source:'ApexCodeCoverageAggregate',capturedAt:'2026-01-31',items:[{id:'row',componentId:'class',name:'TestClass',kind:'Apex Class',covered:0,uncovered:0,total:0}],nextCursor:null});
  [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label==='Consultar').click();await flush();expect(remote).toHaveBeenCalledWith({targetId:'t',afterId:null});expect(e.shadowRoot.textContent).toContain('N/A');expect(e.shadowRoot.textContent).toContain('TestClass');
 });

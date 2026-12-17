@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>dtoAnalysisWorkspace</members>
+        <members>dtoConnectionPanel</members>
+        <members>dtoDashboard</members>
+        <members>dtoLegacyWorkspace</members>
+        <members>dtoOverview</members>
+        <members>dtoRecordLookup</members>
+        <members>dtoSettings</members>
+        <members>dtoTargets</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <version>67.0</version>
+</Package>
