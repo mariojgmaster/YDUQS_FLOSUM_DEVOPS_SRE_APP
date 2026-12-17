@@ -62,7 +62,7 @@ export default class DtoConnectionPanel extends LightningElement {
         try{const rows=await listExecutions({branchId:this.recordId});
             this.runs=rows.map(r=>({...r,targetName:r.Target__r?.Name||'—',canResume:r.State__c==='MonitoringPaused',
                 scope:r.TestLevel__c==='RunLocalTests'?'RunLocalTests':(r.ClassName__c||'Escopo não disponível'),
-                phaseLabel:r.ExecutionPhase__c||'Standalone (legado)',coverageLabel:r.CollectCoverage__c?'Coleta solicitada':'Sem coleta',
+                phaseLabel:r.ExecutionPhase__c||'Fase não informada',coverageLabel:r.CollectCoverage__c===true?'Coleta solicitada':r.CollectCoverage__c===false?'Sem coleta':'Cobertura não informada',
                 hasProgress:Number(r.MethodsEnqueued__c)>0,percent:Number(r.MethodsEnqueued__c)>0?Math.min(100,Math.max(0,Math.floor(100*(r.MethodsCompleted__c??0)/r.MethodsEnqueued__c))):0,
                 elapsed:this.elapsed(r),
                 progress:r.MethodsEnqueued__c!=null?(r.MethodsCompleted__c??0)+' / '+r.MethodsEnqueued__c:'—',

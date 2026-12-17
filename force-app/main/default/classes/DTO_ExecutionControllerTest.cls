@@ -2,16 +2,22 @@
 private class DTO_ExecutionControllerTest {
     private static User operator() {
         Id actor=UserInfo.getUserId();
-        PermissionSet ps=[SELECT Id FROM PermissionSet WHERE Name='DTO_Test_Admin' WITH SYSTEM_MODE LIMIT 1];
+        List<PermissionSet> sets=[SELECT Id FROM PermissionSet WHERE Name IN ('DTO_Test_Admin','DTO_Test_Regression') WITH SYSTEM_MODE];
+        System.assertEquals(2,sets.size());
         System.runAs(new User(Id=actor)) {
-            if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:actor AND PermissionSetId=:ps.Id WITH SYSTEM_MODE]==0) {
-                Database.insert(new PermissionSetAssignment(AssigneeId=actor,PermissionSetId=ps.Id),AccessLevel.SYSTEM_MODE);
+            for(PermissionSet ps:sets) {
+                if ([SELECT COUNT() FROM PermissionSetAssignment WHERE AssigneeId=:actor AND PermissionSetId=:ps.Id WITH SYSTEM_MODE]==0) {
+                    Database.insert(new PermissionSetAssignment(AssigneeId=actor,PermissionSetId=ps.Id),AccessLevel.SYSTEM_MODE);
+                }
             }
         }
         return new User(Id=actor);
     }
     @IsTest static void rejectsMissingBranch() {
         System.runAs(operator()) {
+            System.assertEquals(true,DTO_ExecutionController.regressionAvailable());
+            try { DTO_ExecutionController.startExecution(null,null,'RunLocalTests',null,'Standalone',false,true);System.assert(false); }
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
             try { DTO_ExecutionController.startTest(null,null,'SampleTest');System.assert(false); }
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
             try { DTO_ExecutionController.listExecutions(null);System.assert(false); }
