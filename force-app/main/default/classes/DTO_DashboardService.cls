@@ -15,7 +15,13 @@ public with sharing class DTO_DashboardService {
         Datetime reference=asOf==null?System.now():asOf;
         Datetime fromTime=reference.addDays(-days);
         Id actor=UserInfo.getUserId();
-        String soql='SELECT Id,Name,Branch__c,Target__c,Target__r.Name,State__c,TestLevel__c,ClassName__c,ExecutionPhase__c,CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c FROM DTO_TestExecution__c WHERE OwnerId = :actor AND CreatedDate >= :fromTime AND CreatedDate <= :reference';
+        String fields='Id,Name,Branch__c,Target__c,Target__r.Name,State__c,ClassName__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c';
+        if(DTO_TestExecution__c.TestLevel__c.getDescribe().isAccessible())fields+=',TestLevel__c';
+        if(DTO_TestExecution__c.ExecutionPhase__c.getDescribe().isAccessible())fields+=',ExecutionPhase__c';
+        if(DTO_TestExecution__c.CollectCoverage__c.getDescribe().isAccessible())fields+=',CollectCoverage__c';
+        if(DTO_TestExecution__c.CreatedById.getDescribe().isAccessible())fields+=',CreatedById';
+        if(User.SObjectType.getDescribe().isAccessible()&&User.Name.getDescribe().isAccessible()&&DTO_TestExecution__c.CreatedById.getDescribe().isAccessible())fields+=',CreatedBy.Name';
+        String soql='SELECT '+fields+' FROM DTO_TestExecution__c WHERE OwnerId = :actor AND CreatedDate >= :fromTime AND CreatedDate <= :reference';
         if(allBranches!=true)soql+=' AND Branch__c = :branchId';
         else soql+=' AND Branch__c != null';
         if(afterId!=null)soql+=' AND Id > :afterId';
@@ -47,12 +53,15 @@ public with sharing class DTO_DashboardService {
         return items;
     }
     @TestVisible private static Map<String,Object> summarize(DTO_TestExecution__c run,String branchName,String evidence){
+        Map<String,Object> populated=run.getPopulatedFieldsAsMap();
+        String phase=(String)populated.get('ExecutionPhase__c');
+        User requester=(User)populated.get('CreatedBy');
         String deploymentId;
         if(!String.isBlank(evidence)){
             try{
                 Map<String,Object> saved=(Map<String,Object>)JSON.deserializeUntyped(evidence);
                 String candidate=(String)saved.get('id');
-                if((String)saved.get('postId')==String.valueOf(run.Id)&&run.ExecutionPhase__c=='Post-Deployment'&&
+                if((String)saved.get('postId')==String.valueOf(run.Id)&&phase=='Post-Deployment'&&
                     !String.isBlank(candidate)&&Id.valueOf(candidate).getSObjectType()==Flosum__Metadata_Log__c.SObjectType)
                     deploymentId=String.valueOf(Id.valueOf(candidate));
             }catch(Exception ignored){deploymentId=null;}
@@ -65,9 +74,10 @@ public with sharing class DTO_DashboardService {
             run.MethodsFailed__c!=null&&run.MethodsFailed__c>=0&&run.MethodsFailed__c<=run.MethodsCompleted__c;
         return new Map<String,Object>{'id'=>run.Id,'name'=>run.Name,'branchId'=>run.Branch__c,'branchName'=>branchName,
             'targetId'=>run.Target__c,'targetName'=>run.Target__r==null?null:run.Target__r.Name,'state'=>run.State__c,
-            'phase'=>run.ExecutionPhase__c,'scope'=>run.TestLevel__c,'className'=>run.ClassName__c,
+            'phase'=>phase,'scope'=>populated.get('TestLevel__c'),'className'=>run.ClassName__c,
             'createdAt'=>run.CreatedDate,'completedAt'=>run.CompletedAt__c,'elapsedSeconds'=>elapsedSeconds,
-            'methods'=>run.MethodsCompleted__c,'failed'=>run.MethodsFailed__c,'confirmed'=>confirmed,
-            'coverageRequested'=>run.CollectCoverage__c,'deploymentId'=>deploymentId};
+            'requesterId'=>populated.get('CreatedById'),'requesterName'=>requester==null?null:requester.Name,
+            'enqueued'=>run.MethodsEnqueued__c,'methods'=>run.MethodsCompleted__c,'failed'=>run.MethodsFailed__c,'confirmed'=>confirmed,
+            'coverageRequested'=>populated.get('CollectCoverage__c'),'deploymentId'=>deploymentId};
     }
 }

@@ -738,6 +738,25 @@
         "DTO_ResultArchiveTest",
         "DTO_AccessPolicyTest"
       ]
+    },
+    "dto-040-i3-app": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-040-i3-app.xml",
+      "allowed_types": [
+        "ApexClass",
+        "CustomApplication",
+        "CustomTab",
+        "LightningComponentBundle",
+        "PermissionSet"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ExecutionControllerTest",
+        "DTO_DashboardServiceTest",
+        "DTO_AccessPolicyTest"
+      ],
+      "sensitive_change_reviewed": true
     }
   }
 }

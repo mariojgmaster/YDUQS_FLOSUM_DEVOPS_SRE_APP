@@ -21,11 +21,12 @@
             CompletedAt__c=System.now().addSeconds(90),CollectCoverage__c=true);
         insert as system run;
         run=[SELECT Id,Name,Branch__c,Target__c,Target__r.Name,State__c,TestLevel__c,ClassName__c,ExecutionPhase__c,
-            CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c
+            CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CreatedById,CreatedBy.Name,CompletedAt__c
             FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
         Id logId=Id.valueOf(Flosum__Metadata_Log__c.SObjectType.getDescribe().getKeyPrefix()+'000000000001');
         String evidence=JSON.serialize(new Map<String,Object>{'id'=>logId,'postId'=>String.valueOf(run.Id)});
         Map<String,Object> row=DTO_DashboardService.summarize(run,'Fixture',evidence);
+        System.assertEquals(UserInfo.getUserId(),row.get('requesterId'));System.assertNotEquals(null,row.get('requesterName'));System.assertEquals(5,row.get('enqueued'));
         System.assertEquals(true,row.get('confirmed'));System.assertEquals(5,row.get('methods'));System.assertEquals(1,row.get('failed'));
         System.assertEquals(String.valueOf(logId),row.get('deploymentId'));
         System.assert((Decimal)row.get('elapsedSeconds')>0);
@@ -51,7 +52,7 @@
         DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Passed');
         insert as system run;
         run=[SELECT Id,Name,Branch__c,Target__c,Target__r.Name,State__c,TestLevel__c,ClassName__c,ExecutionPhase__c,
-            CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c,DeploymentEvidence__c
+            CollectCoverage__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CreatedById,CreatedBy.Name,CompletedAt__c,DeploymentEvidence__c
             FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
         Id branchId=Id.valueOf(Flosum__Branch__c.SObjectType.getDescribe().getKeyPrefix()+'000000000001');
         run.Branch__c=branchId;

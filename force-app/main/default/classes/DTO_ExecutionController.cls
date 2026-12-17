@@ -641,4 +641,12 @@ public with sharing class DTO_ExecutionController {
         catch(AuraHandledException e){throw e;}
         catch(Exception e){throw error('Não foi possível consultar os indicadores. Verifique o acesso aos registros.');}
     }
+    // Global app entry: no Branch context is required, but each row still passes USER_MODE and owner checks.
+    @AuraEnabled
+    public static Map<String,Object> appHistoryPage(Integer days,Id afterId,Datetime asOf){
+        authorize();
+        try{return DTO_DashboardService.readPage(null,true,days,afterId,asOf);}
+        catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Não foi possível consultar o histórico. Verifique as permissões DTO e o acesso aos registros.');}
+    }
 }

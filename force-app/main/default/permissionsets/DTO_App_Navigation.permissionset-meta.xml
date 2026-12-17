@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <applicationVisibilities><application>DTO_DevOps_Test_Orchestrator</application><visible>true</visible></applicationVisibilities>
+    <description>Navigation only; requires existing DTO functional permission sets. No CRUD, FLS or custom permission grants.</description>
+    <label>DTO App Navigation</label>
+    <tabSettings><tab>DTO_Overview</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Executions</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Comparisons</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Code_Coverage</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Reports</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Targets</tab><visibility>Visible</visibility></tabSettings>
+    <tabSettings><tab>DTO_Settings</tab><visibility>Visible</visibility></tabSettings>
+</PermissionSet>
