@@ -16,6 +16,9 @@
     <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.MethodsFailed__c</field><readable>true</readable></fieldPermissions>
     <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.Message__c</field><readable>true</readable></fieldPermissions>
     <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.CompletedAt__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.TestLevel__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.ExecutionPhase__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>false</editable><field>DTO_TestExecution__c.CollectCoverage__c</field><readable>true</readable></fieldPermissions>
     <label>DTO Test Admin</label>
     <objectPermissions><allowCreate>true</allowCreate><allowDelete>false</allowDelete><allowEdit>true</allowEdit><allowRead>true</allowRead><modifyAllRecords>false</modifyAllRecords><object>DTO_TestTarget__c</object><viewAllRecords>false</viewAllRecords></objectPermissions>
     <objectPermissions><allowCreate>false</allowCreate><allowDelete>false</allowDelete><allowEdit>false</allowEdit><allowRead>true</allowRead><modifyAllRecords>false</modifyAllRecords><object>DTO_TestExecution__c</object><viewAllRecords>false</viewAllRecords></objectPermissions>
