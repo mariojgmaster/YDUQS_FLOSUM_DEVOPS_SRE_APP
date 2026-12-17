@@ -123,7 +123,10 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> executionDetails(Id branchId, Id executionId, String afterId) {
         DTO_TestExecution__c run = getDetailRun(branchId,executionId);
-        if (DTO_ResultArchive.isComplete(run)) return DTO_ResultArchive.readPage(run,afterId);
+        if (DTO_ResultArchive.isComplete(run)) {
+            try { return DTO_ResultArchive.readPage(run,afterId); }
+            catch (Exception e) { throw error('Snapshot indisponível ou integridade não confirmada.'); }
+        }
         Map<String,Object> result=remoteDetailsForArchive(run,afterId);
         result.put('source','Remote');
         return result;
