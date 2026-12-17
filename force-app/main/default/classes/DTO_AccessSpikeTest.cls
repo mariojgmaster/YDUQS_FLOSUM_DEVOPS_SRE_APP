@@ -1,5 +1,5 @@
 @IsTest
-private without sharing class DTO_AccessSpikeTest {
+private with sharing class DTO_AccessSpikeTest {
     /*
      * Test-only platform probe: no endpoint, no real data, no managed-object
      * DML, no sharing grant, no callout, no production code. Every fixture is
@@ -10,6 +10,21 @@ private without sharing class DTO_AccessSpikeTest {
      * public-repo CI diagnostic deliberately strips Salesforce error details.
      */
     private static final String FIXTURE='DTO_SPIKE_SYNTHETIC_PAGE_V1';
+
+    // System.runAs enforces the caller's sharing in the test class itself.
+    // The platform docs specify that a called method obeys the sharing
+    // declaration of its defining class. The helper is private and test-only.
+    private without sharing class MediatedProbe {
+        List<DTO_TestExecution__c> readExecution(Id runId) {
+            return [SELECT OwnerId FROM DTO_TestExecution__c
+                WHERE Id=:runId WITH SYSTEM_MODE LIMIT 1];
+        }
+
+        List<ContentVersion> readVersion(Id versionId) {
+            return [SELECT VersionData,CreatedById FROM ContentVersion
+                WHERE Id=:versionId WITH SYSTEM_MODE LIMIT 1];
+        }
+    }
 
     private static Id ordinaryProfile() {
         List<Profile> profiles=[
@@ -144,8 +159,7 @@ private without sharing class DTO_AccessSpikeTest {
         List<User> users=actors(2,true);
         Id runId=createRun(users[0]);
         System.runAs(users[1]) {
-            List<DTO_TestExecution__c> found=[SELECT OwnerId FROM DTO_TestExecution__c
-                WHERE Id=:runId WITH SYSTEM_MODE LIMIT 1];
+            List<DTO_TestExecution__c> found=new MediatedProbe().readExecution(runId);
             System.assertEquals(1,found.size());
             System.assertEquals(users[0].Id,found[0].OwnerId);
             // A mediated query must not produce new native access.
@@ -158,8 +172,7 @@ private without sharing class DTO_AccessSpikeTest {
         List<User> users=actors(2,true);
         Id versionId=createFile(users[0]);
         System.runAs(users[1]) {
-            List<ContentVersion> found=[SELECT VersionData,CreatedById FROM ContentVersion
-                WHERE Id=:versionId WITH SYSTEM_MODE LIMIT 1];
+            List<ContentVersion> found=new MediatedProbe().readVersion(versionId);
             System.assertEquals(1,found.size());
             System.assertEquals(users[0].Id,found[0].CreatedById);
             System.assertEquals(FIXTURE,found[0].VersionData.toString());
