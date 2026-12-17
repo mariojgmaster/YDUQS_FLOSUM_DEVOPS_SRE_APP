@@ -23,6 +23,39 @@ private with sharing class DTO_AccessPolicyTest {
         return profiles[0].Id;
     }
 
+    // Actual profile permissions, not a profile name or an assumption about
+    // managed-package installation defaults. Synthetic actors receive no
+    // Branch permission except the explicit test-only grant.
+    private static Id restrictedProfile() {
+        List<Profile> candidates=[
+            SELECT Id,Name FROM Profile WHERE UserLicense.Name='Salesforce'
+            AND PermissionsViewAllData=false AND PermissionsModifyAllData=false
+            WITH SYSTEM_MODE ORDER BY Name
+        ];
+        Set<Id> profileIds=new Set<Id>();
+        for(Profile profile:candidates) profileIds.add(profile.Id);
+        Map<Id,Id> profileBySet=new Map<Id,Id>();
+        for(PermissionSet ps:[
+            SELECT Id,ProfileId FROM PermissionSet WHERE IsOwnedByProfile=true
+            AND ProfileId IN :profileIds WITH SYSTEM_MODE
+        ]) profileBySet.put(ps.Id,ps.ProfileId);
+        Set<Id> disqualified=new Set<Id>();
+        Set<Id> psIds=profileBySet.keySet();
+        Set<String> relevant=new Set<String>{'Flosum__Branch__c','DTO_TestExecution__c','DTO_SnapshotPage__c'};
+        for(ObjectPermissions op:[
+            SELECT ParentId,SObjectType,PermissionsRead,PermissionsViewAllRecords,PermissionsModifyAllRecords
+            FROM ObjectPermissions WHERE ParentId IN :psIds AND SObjectType IN :relevant WITH SYSTEM_MODE
+        ]) {
+            if ((op.SObjectType=='Flosum__Branch__c' && op.PermissionsRead) ||
+                (op.SObjectType=='DTO_SnapshotPage__c' && op.PermissionsRead) ||
+                (op.SObjectType=='DTO_TestExecution__c' && (op.PermissionsViewAllRecords||op.PermissionsModifyAllRecords)))
+                disqualified.add(profileBySet.get(op.ParentId));
+        }
+        for(Profile profile:candidates)
+            if(!disqualified.contains(profile.Id)) return profile.Id;
+        System.assert(false,'I1C_NO_RESTRICTED_PROFILE');
+        return null;
+    }
     private static User fixture(String tag,Id profileId,String unique) {
         return new User(
             Alias='dto'+tag,LastName='DTO branch test '+tag,
@@ -82,7 +115,7 @@ private with sharing class DTO_AccessPolicyTest {
         System.assert(denied,'I1C_SNAPSHOT_DENIED');
     }
     @IsTest(SeeAllData=true) static void stage01AuthorizedCrossUserAndRevocation() {
-        Id profileId=ordinaryProfile();
+        Id profileId=restrictedProfile();
         String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
         List<User> users=new List<User>();
         for (String tag : new List<String>{'a','b','c','d','e'}) users.add(fixture(tag,profileId,unique));
@@ -116,8 +149,6 @@ private with sharing class DTO_AccessPolicyTest {
         System.assert(nativeBranch(users[4],branch.Id),'I1C_E_BRANCH_WITHOUT_DTO');
         System.assert(nativeBranch(users[0],branch.Id),'I1C_A_BRANCH_NATIVE');
         System.assert(nativeBranch(users[1],branch.Id),'I1C_B_BRANCH_NATIVE');
-        System.assertEquals(false,nativeBranch(users[2],branch.Id),'I1C_C_BRANCH_NATIVE_DENIED');
-        System.assertEquals(false,nativeBranch(users[3],branch.Id),'I1C_ADMIN_BRANCH_NATIVE_DENIED');
         Id runId=createExecution(users[0],branch.Id), otherRun=createExecution(users[0],otherBranch.Id);
         Blob data=Blob.valueOf('I1C synthetic authorized bytes');
         String hash;
@@ -146,6 +177,8 @@ private with sharing class DTO_AccessPolicyTest {
             catch(DTO_SnapshotPageStore.SnapshotException e) { denied=true; }
             System.assert(denied,'I1C_WRITE_OWNER_ONLY');
         }
+        System.assertEquals(false,nativeBranch(users[2],branch.Id),'I1C_C_BRANCH_NATIVE_DENIED');
+        System.assertEquals(false,nativeBranch(users[3],branch.Id),'I1C_ADMIN_BRANCH_NATIVE_DENIED');
         for (Integer i=2;i<5;i++) {
             System.runAs(users[i]) { requireDenied(branch.Id,runId,hash); }
         }
