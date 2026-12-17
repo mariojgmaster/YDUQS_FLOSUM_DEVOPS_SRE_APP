@@ -189,4 +189,43 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         }catch(Exception e){result.put('sizeComplete',false);}
         return result;
     }
+
+    public static Map<String,Object> comparisonInfo(DTO_TestExecution__c run){
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        return status(m);
+    }
+    public static Map<String,Object> componentIndex(DTO_TestExecution__c run,Integer offset){
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        List<Object> refs=pages(m);
+        if(state(m)!='Complete'||refs.isEmpty()||refs.size()>MAX_PAGES)
+            throw new SnapshotException('Snapshot de cobertura incompleto.');
+        if(offset==null||offset<0||offset>=refs.size())throw new SnapshotException('Página inválida.');
+        Integer stopIndex=Math.min(offset+4,refs.size());
+        Set<Id> ids=new Set<Id>();
+        for(Integer i=offset;i<stopIndex;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
+        if(ids.size()!=stopIndex-offset)throw new SnapshotException('Versões duplicadas.');
+        Id actor=UserInfo.getUserId();
+        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>([
+            SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE
+        ]);
+        List<Object> rows=new List<Object>();
+        Integer bytesRead=0,nextIndex=offset;
+        for(Integer i=offset;i<stopIndex;i++){
+            Map<String,Object> ref=(Map<String,Object>)refs[i];
+            Id version=Id.valueOf((String)ref.get('version'));
+            if(!sizes.containsKey(version)||sizes.get(version).ContentSize==null)throw new SnapshotException('Arquivo indisponível.');
+            Integer size=sizes.get(version).ContentSize;
+            if(i>offset&&(bytesRead+size>262144||Limits.getHeapSize()>1000000))break;
+            String cursor=(String)ref.get('cursor');
+            String previous=i==0?null:(String)((Map<String,Object>)refs[i-1]).get('next');
+            String expectedNext=i+1==refs.size()?null:(String)((Map<String,Object>)refs[i+1]).get('cursor');
+            if(!same(cursor,previous)||!same((String)ref.get('next'),expectedNext)||(i>0&&cursor==null)||(i+1<refs.size()&&expectedNext==null))
+                throw new SnapshotException('Cadeia de páginas inválida.');
+            Map<String,Object> data=readPage(run,cursor);
+            rows.addAll((List<Object>)data.get('items'));
+            bytesRead+=size;nextIndex=i+1;
+        }
+        return new Map<String,Object>{'items'=>rows,'nextOffset'=>nextIndex<refs.size()?nextIndex:null,
+            'totalPages'=>refs.size(),'expected'=>n(m.get('count'))};
+    }
 }

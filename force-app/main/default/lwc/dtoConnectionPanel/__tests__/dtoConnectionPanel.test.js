@@ -1,3 +1,6 @@
+import associateDeployment from '@salesforce/apex/DTO_ExecutionController.associateDeployment';
+import deploymentCandidates from '@salesforce/apex/DTO_ExecutionController.deploymentCandidates';
+import compareCoverageIndex from '@salesforce/apex/DTO_ExecutionController.compareCoverageIndex';
 import compareMethodIndex from '@salesforce/apex/DTO_ExecutionController.compareMethodIndex';
 import compareExecutions from '@salesforce/apex/DTO_ExecutionController.compareExecutions';
 import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
@@ -33,6 +36,9 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.historicalCoveragePage',()=>
 jest.mock('@salesforce/apex/DTO_ExecutionController.saveRetention',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.compareExecutions',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.compareMethodIndex',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.compareCoverageIndex',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.deploymentCandidates',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.associateDeployment',()=>({default:jest.fn()}),{virtual:true});
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
@@ -145,10 +151,10 @@ describe('DTO connectivity and runner',()=>{
   expect(startExecution).not.toHaveBeenCalled();expect(startTest).not.toHaveBeenCalled();
  });
  function method(name,outcome){return {className:'ExampleTest',methodName:name,outcome};}
- async function compared(preCount,postCount){
+ async function compared(preCount,postCount,coverage){
   regressionAvailable.mockResolvedValue(true);
   listExecutions.mockResolvedValue([{Id:'pre',Name:'DTO-001',ExecutionPhase__c:'Pre-Deployment',State__c:'Passed',TestLevel__c:'RunLocalTests'},{Id:'post',Name:'DTO-002',ExecutionPhase__c:'Post-Deployment',State__c:'Failed',TestLevel__c:'RunLocalTests'}]);
-  compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:preCount,archiveState:'Complete'},post:{name:'DTO-002',state:'Failed',completed:postCount,archiveState:'Complete'}});
+  compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:preCount,archiveState:'Complete',coverage},post:{name:'DTO-002',state:'Failed',completed:postCount,archiveState:'Complete',coverage}});
   const e=mount();await flush();button(e,'Comparar Pre × Post').click();await flush();
   const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox')];
   combos.find(c=>c.label==='Pre-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'pre'}}));
@@ -173,5 +179,26 @@ describe('DTO connectivity and runner',()=>{
   button(e,'Comparar métodos').click();await flush();await flush();
   expect(e.shadowRoot.textContent).toContain('Método duplicado');
   expect(e.shadowRoot.textContent).not.toContain('ExampleTest.dup');
+ });
+ it('compares coverage without inventing absent zero values',async()=>{
+  const e=await compared(2,2,{state:'Complete',count:2});
+  const row=(id,name,covered,uncovered)=>({componentId:id,name,covered,uncovered});
+  compareCoverageIndex.mockResolvedValueOnce({items:[row('a','Example',8,2),row('b','Absent',1,1)],expected:2,totalPages:1,nextOffset:null})
+    .mockResolvedValueOnce({items:[row('a','Example',9,1),row('c','Added',0,10)],expected:2,totalPages:1,nextOffset:null});
+  button(e,'Comparar cobertura histórica').click();await flush();await flush();
+  expect(e.shadowRoot.textContent).toContain('+10.00 pp');expect(e.shadowRoot.textContent).toContain('Absent');
+  expect(e.shadowRoot.textContent).toContain('Added');expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('lists and explicitly associates a verified deployment',async()=>{
+  const e=await compared(2,2);
+  deploymentCandidates.mockResolvedValue({candidates:[{id:'log1',name:'Deployment fixture',completedAt:'2026-01-01'}],observedJobs:1,ambiguous:false,unconfirmedLogs:0});
+  associateDeployment.mockResolvedValue({id:'log1',name:'Deployment fixture',associatedAt:'2026-01-01'});
+  button(e,'Consultar deployments').click();await flush();
+  const combo=[...e.shadowRoot.querySelectorAll('lightning-combobox')].find(x=>x.label==='Metadata Log');
+  combo.dispatchEvent(new CustomEvent('change',{detail:{value:'log1'}}));await flush();
+  expect(associateDeployment).not.toHaveBeenCalled();
+  button(e,'Confirmar vínculo').click();await flush();
+  expect(associateDeployment).toHaveBeenCalledWith({branchId:'branch1',preId:'pre',postId:'post',logId:'log1'});
+  expect(e.shadowRoot.textContent).toContain('Vínculo registrado');expect(startExecution).not.toHaveBeenCalled();
  });
 });

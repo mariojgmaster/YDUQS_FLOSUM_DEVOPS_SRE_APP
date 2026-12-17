@@ -79,7 +79,47 @@
                                     <tbody><template for:each={comparisonRows} for:item="item"><tr key={item.key}><th scope="row">{item.label}</th><td>{item.pre}</td><td>{item.post}</td><td>{item.delta}</td></tr></template></tbody>
                                 </table>
                             </div>
-                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. Delta de cobertura em incremento posterior.</p>
+                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. A cobertura agregada será comparada separadamente.</p>
+                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
+                                <h4 class="slds-text-title_bold">Deployment Flosum</h4>
+                                <p class="slds-text-body_small">Vínculo explícito com Metadata Log bem-sucedido, na mesma Branch e target, entre o Pre e o Post. Não comprova causalidade nem ausência de alterações externas ao Flosum.</p>
+                                <lightning-button label="Consultar deployments" onclick={findDeployments} disabled={evidenceBusy}></lightning-button>
+                                <template lwc:if={evidenceError}><p class="slds-text-color_error" role="alert">{evidenceError}</p></template>
+                                <template lwc:if={evidenceInfo}>
+                                    <p>Jobs visíveis na janela: {evidenceInfo.observedJobs} · Logs sem identificação: {evidenceInfo.unconfirmedLogs}</p>
+                                    <template lwc:if={evidenceAmbiguous}><p class="slds-text-color_weak">Janela não exclusiva ou incompleta; não inferir causalidade.</p></template>
+                                    <template lwc:if={evidenceSaved}><p>Vínculo registrado: <a href={evidenceLink} target="_blank" rel="noopener">{evidenceSaved.name}</a></p><p>Início: {evidenceSaved.startedAt} · Fim: {evidenceSaved.completedAt}</p><p>Associado em: {evidenceSaved.associatedAt}</p></template>
+                                    <template lwc:elseif={evidenceOtherPair}><p>A execução Post já está vinculada a outro par.</p></template>
+                                    <template lwc:elseif={evidenceHasCandidates}>
+                                        <lightning-combobox label="Metadata Log" options={evidenceOptions} value={evidenceSelection} onchange={changeEvidence}></lightning-combobox>
+                                        <lightning-button label="Confirmar vínculo" onclick={saveEvidence} disabled={evidenceSaveDisabled}></lightning-button>
+                                    </template>
+                                    <template lwc:else><p>Nenhum deployment elegível visível nesta janela.</p></template>
+                                </template>
+                            </div>
+                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
+                                <h4 class="slds-text-title_bold">Comparação de cobertura histórica</h4>
+                                <p class="slds-text-body_small">Cobertura agregada, não exclusiva do job; capturas paginadas. Ausência não equivale a 0%. Valores em pontos percentuais.</p>
+                                <p>Pre: {preCaptureStart} — {preCaptureEnd}</p><p>Post: {postCaptureStart} — {postCaptureEnd}</p>
+                                <p>{captureWindowWarning}</p>
+                                <lightning-button label="Comparar cobertura histórica" onclick={compareCoverage} disabled={coverageDiffDisabled}></lightning-button>
+                                <template lwc:if={coverageDiffBusy}><p>Lendo cobertura: {coverageDiffLoaded} componentes</p></template>
+                                <template lwc:if={coverageDiffError}><p class="slds-text-color_error" role="alert">{coverageDiffError}</p></template>
+                                <template lwc:if={coverageDiffResult}>
+                                    <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
+                                        <template for:each={coverageDiffCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2"><p>{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
+                                    </div>
+                                    <lightning-combobox label="Mudança de cobertura" options={coverageDiffOptions} value={coverageDiffFilter} onchange={changeCoverageDiffFilter}></lightning-combobox>
+                                    <lightning-input type="search" label="Buscar componente" value={coverageDiffSearch} onchange={changeCoverageDiffSearch}></lightning-input>
+                                    <div class="slds-scrollable_x slds-var-m-top_small"><table class="slds-table slds-table_bordered slds-table_cell-buffer">
+                                        <thead><tr><th>Componente</th><th>Pre (linhas)</th><th>Post (linhas)</th><th>Δ pp</th><th>Mudança</th></tr></thead>
+                                        <tbody><template for:each={coverageDiffRows} for:item="item"><tr key={item.key}><th scope="row">{item.name}<p>{item.kind}</p></th><td>{item.pre}<p>{item.preLines}</p></td><td>{item.post}<p>{item.postLines}</p></td><td>{item.delta}</td><td>{item.label}</td></tr></template></tbody>
+                                    </table></div>
+                                    <p>{coverageDiffPageText}</p>
+                                    <lightning-button label="Cobertura anterior" onclick={previousCoverageDiff} disabled={coverageDiffPrevDisabled}></lightning-button>
+                                    <lightning-button label="Próxima cobertura" onclick={nextCoverageDiff} disabled={coverageDiffNextDisabled}></lightning-button>
+                                </template>
+                            </div>
                             <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
                                 <h4 class="slds-text-title_bold">Comparação por método</h4>
                                 <p class="slds-text-body_small">Exige dois snapshots completos. Ausente não significa necessariamente excluído. Falha de método adicionado aparece na categoria Adicionados. Nenhuma nova execução é iniciada.</p>
