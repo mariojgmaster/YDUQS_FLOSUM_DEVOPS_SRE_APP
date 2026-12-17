@@ -12,3 +12,6 @@ Manifest incremental sem DTO_Test_Admin, DTO_Test_Operator ou PS local de autent
 7. Durante a execução, verificar rejeição de duplicidade e fechar/reabrir a Branch; não iniciar novo job em caso de estado desconhecido.
 8. Cobertura opcional apenas solicita coleta ao target; validar separadamente a existência dos dados nativos. Não tratar cobertura agregada como snapshot exclusivo do job.
 9. Confirmar preservação da autenticação anterior. Nenhum teste real no target é iniciado pela CI.
+
+## Homologação funcional e consolidação
+Os 13 critérios foram aprovados pelo operador; RunLocalTests em ambiente de demonstração retornou 32/32 métodos, zero falhas, aproximadamente 63 s desde a solicitação; coleta solicitada. O operador solicitou incorporar a permissão adicional ao Admin. Após verificar a migração, retirar a atribuição DTO_Test_Regression somente dos administradores que já possuem DTO_Test_Admin; manter a definição legada enquanto houver dependências. Retestar conexão, opção RunLocalTests e histórico sem a atribuição legada. Não remover PS de credenciais.

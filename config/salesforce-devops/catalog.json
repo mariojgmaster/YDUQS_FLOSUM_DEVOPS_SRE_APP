@@ -490,6 +490,17 @@
         "DTO_TestRunnerTest"
       ],
       "sensitive_change_reviewed": true
+    },
+    "dto-alpha31-admin": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-alpha31-admin.xml",
+      "allowed_types": [
+        "PermissionSet"
+      ],
+      "test_level": "NoTestRun",
+      "tests": [],
+      "sensitive_change_reviewed": true
     }
   }
 }

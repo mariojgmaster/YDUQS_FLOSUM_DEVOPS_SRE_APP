@@ -59,6 +59,19 @@ mkdir -p "$WORK/candidate"
 sf project convert source --manifest "$MANIFEST" --output-dir "$WORK/candidate" --json > "$WORK/convert.json" 2> "$WORK/convert.err" || abort SDOA_V2_CONVERT_FAILED 'Source conversion failed.'
 jq -e '.status==0' "$WORK/convert.json" >/dev/null || abort SDOA_V2_CONVERT_UNCONFIRMED 'Conversion not confirmed.'
 python3 scripts/ci/sf-kit-v2-policy.py verify --package "$PACKAGE_ID" --candidate-dir "$WORK/candidate" || abort SDOA_V2_CANDIDATE_DENIED 'Candidate differs from manifest.'
+# DTO admin consolidation: preserve current live PermissionSet, not a partial Git copy.
+dto_admin_read() {
+  local phase="$1"
+  mkdir -p "$WORK/admin-$phase"
+  sf project retrieve start --manifest "$MANIFEST" --target-org sdoa-v2 --target-metadata-dir "$WORK/admin-$phase" --zip-file-name package.zip --wait 60 --json > "$WORK/admin-$phase.json" 2> "$WORK/admin-$phase.err" || abort DTO_ADMIN_RETRIEVE_FAILED 'Permission snapshot unavailable; no raw details published.'
+  jq -e '.status==0' "$WORK/admin-$phase.json" >/dev/null || abort DTO_ADMIN_RETRIEVE_UNCONFIRMED 'Permission snapshot not confirmed.'
+  [[ -f "$WORK/admin-$phase/package.zip" ]] || abort DTO_ADMIN_SNAPSHOT_MISSING 'Permission snapshot missing.'
+}
+if [[ "$PACKAGE_ID" == dto-alpha31-admin ]]; then
+  dto_admin_read before
+  python3 scripts/ci/dto-admin-additive.py prepare --remote "$WORK/admin-before/package.zip" --candidate "$WORK/candidate" --baseline "$WORK/admin-baseline.xml" || abort DTO_ADMIN_PRESERVATION_FAILED 'Cannot preserve existing permission set.'
+  python3 scripts/ci/sf-kit-v2-policy.py verify --package "$PACKAGE_ID" --candidate-dir "$WORK/candidate" || abort DTO_ADMIN_SCOPE_FAILED 'Merged candidate outside reviewed scope.'
+fi
 mapfile -t RULES < <(python3 scripts/ci/sf-kit-v2-policy.py test-level --package "$PACKAGE_ID")
 (( ${#RULES[@]} > 0 )) || abort SDOA_V2_TEST_POLICY_DENIED 'No test policy.'
 TEST_LEVEL="${RULES[0]}"
@@ -81,7 +94,12 @@ if [[ "$OPERATION" == plan ]]; then
   exit 0
 fi
 [[ "$CONFIRMATION" == "DEPLOY $TARGET $PACKAGE_ID" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$GITHUB_RUN_ATTEMPT" == 1 ]] || abort SDOA_V2_FINAL_GATE_DENIED 'Deploy authorization changed.'
-echo '::warning title=SDOA v2 drift::Compare before deploy is recommended; org-side metadata may be overwritten.'
+if [[ "$PACKAGE_ID" == dto-alpha31-admin ]]; then
+  dto_admin_read predeploy
+  python3 scripts/ci/dto-admin-additive.py unchanged --remote "$WORK/admin-predeploy/package.zip" --candidate "$WORK/candidate" --baseline "$WORK/admin-baseline.xml" || abort DTO_ADMIN_CONCURRENT_DRIFT 'Permission set changed after snapshot; no deploy.'
+else
+  echo '::warning title=SDOA v2 drift::Compare before deploy is recommended; org-side metadata may be overwritten.'
+fi
 echo "SDOA_V2_REAL_DEPLOY_STARTING: sandbox=$TARGET immutable_commit=$GITHUB_SHA"
 exit_code=0
 sf project deploy start --metadata-dir "$WORK/candidate" "${test_args[@]}" --target-org sdoa-v2 --wait 60 --json > "$WORK/deploy.json" 2> "$WORK/deploy.err" || exit_code=$?
@@ -91,3 +109,7 @@ if [[ "$exit_code" != 0 ]] || ! jq -e '.status==0 and .result.success==true and 
   abort SDOA_V2_DEPLOY_UNCONFIRMED 'Real deploy failed or unknown. Reconcile Salesforce Deployment Status; NEVER rerun.'
 fi
 echo "SDOA_REAL_DEPLOY_SUCCEEDED: Salesforce confirmed persistent deployment."
+if [[ "$PACKAGE_ID" == dto-alpha31-admin ]]; then
+  dto_admin_read after
+  python3 scripts/ci/dto-admin-additive.py verify --remote "$WORK/admin-after/package.zip" --candidate "$WORK/candidate" --baseline "$WORK/admin-baseline.xml" || abort DTO_ADMIN_POSTCHECK_FAILED 'Deploy completed but preservation verification failed; do not rerun blindly.'
+fi
