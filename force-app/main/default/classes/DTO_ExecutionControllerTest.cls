@@ -410,4 +410,63 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
         }
     }
+
+    @IsTest static void branchLauncherDeniesMissingBranchWithoutCallouts() {
+        System.runAs(operator()) {
+            Map<String,Object> cap=DTO_ExecutionController.branchCapabilities(null);
+            System.assertEquals(false,cap.get('allowed'));
+            try {DTO_ExecutionController.branchTargets(null);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
+            try {DTO_ExecutionController.branchProbe(null,null);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
+            try {DTO_ExecutionController.branchPanelState(null,null);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Branch'));}
+        }
+    }
+    @IsTest(SeeAllData=true) static void branchLauncherProjectsOnlyOwnScopedRuns() {
+        System.runAs(operator()) {
+            List<Flosum__Branch__c> branches=[SELECT Id FROM Flosum__Branch__c WITH USER_MODE LIMIT 2];
+            System.assertEquals(2,branches.size(),'DTO_PANEL_FIXTURE_BRANCHES');
+            Id branch=branches[0].Id,other=branches[1].Id;
+            System.assertEquals(true,DTO_ExecutionController.branchCapabilities(branch).get('allowed'));
+            System.assertNotEquals(null,DTO_ExecutionController.branchTargets(branch));
+            DTO_TestExecution__c run=new DTO_TestExecution__c(Branch__c=branch,State__c='Passed',
+                ClassName__c='SyntheticTest',MethodsEnqueued__c=3,MethodsCompleted__c=3,MethodsFailed__c=0);
+            insert as system run;
+            Map<String,Object> panel=DTO_ExecutionController.branchPanelState(branch,run.Id);
+            Map<String,Object> payload=(Map<String,Object>)panel.get('run');
+            System.assertEquals(run.Id,payload.get('id'));
+            System.assertEquals('Passed',payload.get('state'));
+            System.assertEquals('NotArchived',payload.get('methodState'));
+            System.assertEquals('NotArchived',payload.get('coverageState'));
+            System.assertEquals(false,payload.containsKey('SnapshotManifest__c'));
+            System.assertEquals(false,payload.containsKey('CredentialSnapshot__c'));
+            System.assertNotEquals(null,DTO_ExecutionController.branchPanelState(branch,null));
+            try {DTO_ExecutionController.branchPanelState(other,run.Id);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Execução'));}
+            try {DTO_ExecutionController.branchPanelState(branch,other);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('Execução'));}
+            try {DTO_ExecutionController.branchProbe(branch,null);System.assert(false);}
+            catch(AuraHandledException ex){System.assert(ex.getMessage().contains('target'));}
+        }
+    }
+    private class PanelIdentityMock implements HttpCalloutMock {
+        private Boolean sandbox;
+        PanelIdentityMock(Boolean sandbox){this.sandbox=sandbox;}
+        public HttpResponse respond(HttpRequest req) {
+            System.assertEquals('GET',req.getMethod());
+            HttpResponse result=new HttpResponse();result.setStatusCode(200);
+            if(req.getEndpoint().contains('OrganizationType'))result.setBody('{"records":[{"Id":"00D000000000001","OrganizationType":"Enterprise Edition"}]}');
+            else result.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":'+String.valueOf(sandbox)+'}]}');
+            return result;
+        }
+    }
+    @IsTest static void branchLauncherIdentityGateRejectsProductionBeforeDml() {
+        DTO_TestExecution__c draft=new DTO_TestExecution__c(CredentialSnapshot__c='DTO_Test',OrgIdSnapshot__c='00D000000000001');
+        Test.setMock(HttpCalloutMock.class,new PanelIdentityMock(true));
+        DTO_ExecutionController.verifyExecutionOrg(draft);
+        Test.setMock(HttpCalloutMock.class,new PanelIdentityMock(false));
+        try {DTO_ExecutionController.verifyExecutionOrg(draft);System.assert(false);}
+        catch(AuraHandledException ex){System.assert(ex.getMessage().contains('bloqueada'));}
+    }
 }

@@ -1,244 +1,66 @@
 <template>
-    <lightning-card title="DevOps Test Orchestrator" icon-name="utility:connected_apps">
-        <div class="slds-var-p-around_medium">
-            <p class="slds-text-body_small slds-var-m-bottom_small">Execução Apex · sandbox ou Developer Edition</p>
-            <lightning-combobox label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></lightning-combobox>
-            <div class="slds-var-m-top_small">
-                <lightning-button label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
-                <lightning-button label="Ver cobertura atual" onclick={openCoverage} disabled={coverageButtonDisabled} class="slds-var-m-left_x-small"></lightning-button>
-            </div>
-            <div class="slds-var-m-top_medium slds-border_top slds-var-p-top_medium">
-                <template lwc:if={regression}>
-                    <lightning-combobox label="Escopo dos testes" value={mode} options={modes} onchange={changeMode} disabled={busy}></lightning-combobox>
-                    <lightning-combobox label="Fase da execução" value={phase} options={phases} onchange={changePhase} disabled={busy}></lightning-combobox>
-                    <lightning-input type="checkbox" label="Solicitar coleta de Code Coverage" checked={coverage} onchange={changeCoverage} disabled={busy}></lightning-input>
-                </template>
-                <template lwc:else><p class="slds-text-body_small">Para regressão completa, solicite o Permission Set DTO Test Admin. O diagnóstico individual continua disponível.</p></template>
-                <template lwc:if={singleMode}><lightning-input label="Classe de teste Apex" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={busy}></lightning-input></template>
-                <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><p>Executa todos os testes Apex locais, exceto managed packages instalados. Pode consumir capacidade e tempo do target.</p><lightning-input type="checkbox" label="Confirmo a execução completa no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={busy}></lightning-input></div></template>
-                <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Produção corporativa bloqueada. A coleta de cobertura é opcional. A cobertura atual do target pode ser consultada separadamente.</p>
-                <lightning-button variant="brand" label="Executar teste" onclick={runTest} disabled={startDisabled}></lightning-button>
-            </div>
-            <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>
-            <template lwc:if={message}><p class={messageClass} role="status" aria-live="polite">{message}</p></template>
-            <template lwc:if={regression}>
-                <lightning-button label={dashboardLabel} onclick={toggleDashboard} class="slds-var-m-top_medium"></lightning-button>
-                <template lwc:if={dashboardOpen}><c-dto-dashboard record-id={recordId}></c-dto-dashboard></template>
-            </template>
-            <template lwc:if={reportError}><p class="slds-text-color_error" role="alert">{reportError}</p></template>
-            <template lwc:if={coverageOpen}>
-                <section class="slds-box slds-var-m-top_medium" aria-label="Cobertura atual do target">
-                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
-                        <h3 class="slds-text-heading_small">{coverageTitle}</h3>
-                        <lightning-button-icon icon-name="utility:close" alternative-text="Fechar cobertura" onclick={closeCoverage}></lightning-button-icon>
-                    </div>
-                    <p class="slds-text-body_small slds-var-m-bottom_small">{coverageDescription}</p>
-                    <template lwc:if={coverageAt}><p class="slds-text-body_small">Consultado em <lightning-formatted-date-time value={coverageAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time> · Página {coveragePageNumber}</p></template>
-                    <template lwc:if={coverageBusy}><lightning-spinner alternative-text="Consultando cobertura" size="small"></lightning-spinner></template>
-                    <template lwc:if={coverageError}><p class="slds-text-color_error" role="alert">{coverageError}</p></template>
-                    <template lwc:if={hasCoverageRows}>
-                        <div class="slds-scrollable_x">
-                            <table class="slds-table slds-table_cell-buffer slds-table_bordered">
-                                <thead><tr><th scope="col">Componente</th><th scope="col">Cobertas</th><th scope="col">Não cobertas</th><th scope="col">Total</th><th scope="col">Cobertura</th></tr></thead>
-                                <tbody>
-                                    <template for:each={coverageRows} for:item="item">
-                                        <tr key={item.id}>
-                                            <th scope="row"><div class="slds-truncate" title={item.name}>{item.name}</div><p class="slds-text-body_small">{item.kind}</p></th>
-                                            <td>{item.covered}</td><td>{item.uncovered}</td><td>{item.total}</td>
-                                            <td>{item.percentLabel}<template lwc:if={item.hasPercent}><lightning-progress-bar value={item.barPercent} size="small"></lightning-progress-bar></template></td>
-                                        </tr>
-                                    </template>
-                                </tbody>
-                            </table>
-                        </div>
-                    </template>
-                    <template lwc:else><p class="slds-text-body_small">Nenhum registro de cobertura nesta página.</p></template>
-                    <div class="slds-var-m-top_small">
-                        <lightning-button label="Página anterior" onclick={previousCoverage} disabled={coveragePreviousDisabled}></lightning-button>
-                        <lightning-button label="Próxima página" onclick={nextCoverage} disabled={coverageNextDisabled} class="slds-var-m-left_x-small"></lightning-button>
-                    </div>
-                </section>
-            </template>
-            <section class="slds-var-m-top_medium slds-border_top slds-var-p-top_medium">
-                <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
-                    <h3 class="slds-text-heading_small">Execuções nesta Branch</h3>
-                    <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar histórico" title="Atualizar histórico" onclick={refresh} disabled={loadingHistory}></lightning-button-icon>
+    <template lwc:if={authorized}>
+        <article class="slds-card dto-card" aria-label="DevOps Test Orchestrator">
+            <header class="slds-card__header slds-grid slds-grid_vertical-align-center slds-wrap header">
+                <div class="slds-media slds-media_center slds-has-flexi-truncate">
+                    <div class="slds-media__figure"><lightning-icon icon-name="utility:connected_apps" alternative-text="" size="small"></lightning-icon></div>
+                    <div class="slds-media__body"><h2 class="slds-card__header-title"><span>DevOps Test Orchestrator</span></h2></div>
                 </div>
-                <template lwc:if={comparisonAvailable}><lightning-button label="Comparar Pre × Post" onclick={openComparison} class="slds-var-m-top_small"></lightning-button></template>
-                <template lwc:if={comparisonOpen}>
-                    <section class="slds-box slds-var-m-top_small" aria-label="Comparação Pre e Post Deployment">
-                        <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
-                            <h3 class="slds-text-heading_small">Pre × Post Deployment</h3>
-                            <lightning-button-icon icon-name="utility:close" alternative-text="Fechar comparação" onclick={closeComparison}></lightning-button-icon>
-                        </div>
-                        <p class="slds-text-body_small">Selecione duas execuções concluídas entre as 20 mais recentes desta Branch. Fases declaradas pelo RM; não comprovam vínculo com um deploy real.</p>
-                        <lightning-combobox label="Pre-Deployment" value={preId} options={preOptions} onchange={changePre} disabled={comparisonBusy}></lightning-combobox>
-                        <lightning-combobox label="Post-Deployment" value={postId} options={postOptions} onchange={changePost} disabled={comparisonBusy}></lightning-combobox>
-                        <lightning-button label="Comparar execuções" onclick={runComparison} disabled={compareDisabled} class="slds-var-m-top_small"></lightning-button>
-                        <template lwc:if={comparisonBusy}><lightning-spinner alternative-text="Comparando" size="small"></lightning-spinner></template>
-                        <template lwc:if={comparisonError}><p class="slds-text-color_error" role="alert">{comparisonError}</p></template>
-                        <template lwc:if={comparisonResult}>
-                            <lightning-button label="Exportar comparação JSON" onclick={exportComparison} disabled={comparisonExportDisabled}></lightning-button>
-                            <p class="slds-text-body_small">JSON inclui as comparações e o vínculo já consultados; calcule os detalhes antes de exportar.</p>
-                            <div class="slds-scrollable_x slds-var-m-top_small">
-                                <table class="slds-table slds-table_bordered slds-table_cell-buffer">
-                                    <thead><tr><th scope="col">Indicador</th><th scope="col">Pre · {comparisonPreName}</th><th scope="col">Post · {comparisonPostName}</th><th scope="col">Δ Post − Pre</th></tr></thead>
-                                    <tbody><template for:each={comparisonRows} for:item="item"><tr key={item.key}><th scope="row">{item.label}</th><td>{item.pre}</td><td>{item.post}</td><td>{item.delta}</td></tr></template></tbody>
-                                </table>
-                            </div>
-                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. A cobertura agregada será comparada separadamente.</p>
-                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
-                                <h4 class="slds-text-title_bold">Deployment Flosum</h4>
-                                <p class="slds-text-body_small">Vínculo explícito com Metadata Log bem-sucedido, na mesma Branch e target, entre o Pre e o Post. Não comprova causalidade nem ausência de alterações externas ao Flosum.</p>
-                                <lightning-button label="Consultar deployments" onclick={findDeployments} disabled={evidenceBusy}></lightning-button>
-                                <template lwc:if={evidenceError}><p class="slds-text-color_error" role="alert">{evidenceError}</p></template>
-                                <template lwc:if={evidenceInfo}>
-                                    <p>Jobs visíveis na janela: {evidenceInfo.observedJobs} · Logs sem identificação: {evidenceInfo.unconfirmedLogs}</p>
-                                    <template lwc:if={evidenceAmbiguous}><p class="slds-text-color_weak">Janela não exclusiva ou incompleta; não inferir causalidade.</p></template>
-                                    <template lwc:if={evidenceSaved}><p>Vínculo registrado: <a href={evidenceLink} target="_blank" rel="noopener">{evidenceSaved.name}</a></p><p>Início: {evidenceSaved.startedAt} · Fim: {evidenceSaved.completedAt}</p><p>Associado em: {evidenceSaved.associatedAt}</p></template>
-                                    <template lwc:elseif={evidenceOtherPair}><p>A execução Post já está vinculada a outro par.</p></template>
-                                    <template lwc:elseif={evidenceHasCandidates}>
-                                        <lightning-combobox label="Metadata Log" options={evidenceOptions} value={evidenceSelection} onchange={changeEvidence}></lightning-combobox>
-                                        <lightning-button label="Confirmar vínculo" onclick={saveEvidence} disabled={evidenceSaveDisabled}></lightning-button>
-                                    </template>
-                                    <template lwc:else><p>Nenhum deployment elegível visível nesta janela.</p></template>
-                                </template>
-                            </div>
-                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
-                                <h4 class="slds-text-title_bold">Comparação de cobertura histórica</h4>
-                                <p class="slds-text-body_small">Cobertura agregada, não exclusiva do job; capturas paginadas. Ausência não equivale a 0%. Valores em pontos percentuais.</p>
-                                <p>Pre: {preCaptureStart} — {preCaptureEnd}</p><p>Post: {postCaptureStart} — {postCaptureEnd}</p>
-                                <p>{captureWindowWarning}</p>
-                                <lightning-button label="Comparar cobertura histórica" onclick={compareCoverage} disabled={coverageDiffDisabled}></lightning-button>
-                                <template lwc:if={coverageDiffBusy}><p>Lendo cobertura: {coverageDiffLoaded} componentes</p></template>
-                                <template lwc:if={coverageDiffError}><p class="slds-text-color_error" role="alert">{coverageDiffError}</p></template>
-                                <template lwc:if={coverageDiffResult}>
-                                    <lightning-button label="Exportar comparação de cobertura CSV" onclick={exportCoverageDiff}></lightning-button>
-                                    <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
-                                        <template for:each={coverageDiffCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2"><p>{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
-                                    </div>
-                                    <lightning-combobox label="Mudança de cobertura" options={coverageDiffOptions} value={coverageDiffFilter} onchange={changeCoverageDiffFilter}></lightning-combobox>
-                                    <lightning-input type="search" label="Buscar componente" value={coverageDiffSearch} onchange={changeCoverageDiffSearch}></lightning-input>
-                                    <div class="slds-scrollable_x slds-var-m-top_small"><table class="slds-table slds-table_bordered slds-table_cell-buffer">
-                                        <thead><tr><th>Componente</th><th>Pre (linhas)</th><th>Post (linhas)</th><th>Δ pp</th><th>Mudança</th></tr></thead>
-                                        <tbody><template for:each={coverageDiffRows} for:item="item"><tr key={item.key}><th scope="row">{item.name}<p>{item.kind}</p></th><td>{item.pre}<p>{item.preLines}</p></td><td>{item.post}<p>{item.postLines}</p></td><td>{item.delta}</td><td>{item.label}</td></tr></template></tbody>
-                                    </table></div>
-                                    <p>{coverageDiffPageText}</p>
-                                    <lightning-button label="Cobertura anterior" onclick={previousCoverageDiff} disabled={coverageDiffPrevDisabled}></lightning-button>
-                                    <lightning-button label="Próxima cobertura" onclick={nextCoverageDiff} disabled={coverageDiffNextDisabled}></lightning-button>
-                                </template>
-                            </div>
-                            <div class="slds-border_top slds-var-m-top_medium slds-var-p-top_small">
-                                <h4 class="slds-text-title_bold">Comparação por método</h4>
-                                <p class="slds-text-body_small">Exige dois snapshots completos. Ausente não significa necessariamente excluído. Falha de método adicionado aparece na categoria Adicionados. Nenhuma nova execução é iniciada.</p>
-                                <lightning-button label="Comparar métodos" onclick={compareMethods} disabled={nominalDisabled} class="slds-var-m-top_small"></lightning-button>
-                                <template lwc:if={nominalBusy}><lightning-progress-bar value={nominalProgress}></lightning-progress-bar><p>Lendo snapshots: {nominalLoaded} métodos</p></template>
-                                <template lwc:if={nominalError}><p class="slds-text-color_error" role="alert">{nominalError}</p></template>
-                                <template lwc:if={nominalResult}>
-                                    <lightning-button label="Exportar comparação de métodos CSV" onclick={exportMethodDiff}></lightning-button>
-                                    <div class="slds-grid slds-wrap slds-gutters_x-small slds-var-m-vertical_small">
-                                        <template for:each={nominalCounts} for:item="count"><div key={count.key} class="slds-col slds-size_1-of-2 slds-var-p-vertical_x-small"><p class="slds-text-body_small">{count.label}</p><p class="slds-text-heading_medium">{count.count}</p></div></template>
-                                    </div>
-                                    <lightning-combobox label="Resultado da comparação" value={nominalFilter} options={nominalOptions} onchange={changeNominalFilter}></lightning-combobox>
-                                    <lightning-input type="search" label="Buscar classe ou método" value={nominalSearch} onchange={changeNominalSearch}></lightning-input>
-                                    <div class="slds-scrollable_x slds-var-m-top_small">
-                                        <table class="slds-table slds-table_bordered slds-table_cell-buffer">
-                                            <thead><tr><th scope="col">Método</th><th scope="col">Pre</th><th scope="col">Post</th><th scope="col">Mudança</th></tr></thead>
-                                            <tbody><template for:each={nominalRows} for:item="method"><tr key={method.key}><th scope="row">{method.name}</th><td>{method.pre}</td><td>{method.post}</td><td>{method.label}</td></tr></template></tbody>
-                                        </table>
-                                    </div>
-                                    <p>{nominalPageText}</p>
-                                    <lightning-button label="Métodos anteriores" onclick={previousNominal} disabled={nominalPrevDisabled}></lightning-button>
-                                    <lightning-button label="Próximos métodos" onclick={nextNominal} disabled={nominalNextDisabled}></lightning-button>
-                                </template>
-                            </div>
-                        </template>
-                    </section>
-                </template>
-                <template lwc:if={historyError}><p class="slds-text-color_error" role="status">{historyError}</p></template>
-                <template lwc:if={hasRuns}>
-                    <template for:each={runs} for:item="run">
-                        <article key={run.Id} class="slds-box slds-var-m-top_small">
-                            <p class="slds-text-title_bold">{run.scope} · {run.targetName}</p>
-                            <p>{run.Name} — {run.State__c}</p>
-                            <p class="slds-text-body_small">{run.phaseLabel} · {run.coverageLabel}</p>
-                            <template lwc:if={run.hasProgress}><lightning-progress-bar value={run.percent} size="medium"></lightning-progress-bar><p>{run.percent}% dos métodos previstos</p></template>
-                            <p class="slds-text-body_small">Tempo desde a solicitação: {run.elapsed}</p>
-                            <p class="slds-text-body_small">Métodos: {run.progress} · Falhas: {run.failures}</p>
-                            <p class="slds-text-body_small">Job: {run.RemoteJobId__c}</p>
-                            <p class="slds-text-body_small">{run.Message__c}</p>
-                            <template lwc:if={run.canDetails}><lightning-button label="Ver resultados" data-id={run.Id} onclick={openDetails}></lightning-button></template>
-                            <template lwc:if={run.canResume}><lightning-button label="Retomar monitoramento" data-id={run.Id} onclick={resume} disabled={busy}></lightning-button></template>
-                        </article>
-                    </template>
-                </template>
-                <template lwc:else><p class="slds-text-color_weak slds-var-m-top_small">Nenhuma execução registrada.</p></template>
-            </section>
-            <template lwc:if={hasDetails}>
-                <section class="slds-box slds-var-m-top_medium" aria-label="Detalhes da execução">
-                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
-                        <h3 class="slds-text-heading_small">Resultados · {detailLabel}</h3>
-                        <lightning-button-icon icon-name="utility:close" alternative-text="Fechar detalhes" onclick={closeDetails}></lightning-button-icon>
+                <lightning-button label={expandLabel} icon-name={expandIcon} icon-position="right" variant="brand" onclick={toggleExpanded} disabled={submitting} aria-expanded={expanded}></lightning-button>
+            </header>
+            <template lwc:if={expanded}>
+                <section class="slds-card__body slds-card__body_inner form" aria-label="Configurar execução Apex">
+                    <div class="form-grid">
+                        <lightning-combobox label="Target" placeholder="Selecione o ambiente" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></lightning-combobox>
+                        <lightning-combobox label="Fase" options={phases} value={phase} onchange={changePhase} disabled={fullDisabled}></lightning-combobox>
+                        <lightning-combobox label="Escopo dos testes" options={modes} value={mode} onchange={changeMode} disabled={fullDisabled}></lightning-combobox>
+                        <template lwc:if={singleMode}><lightning-input type="text" label="Classe Apex de teste" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={controlDisabled} required></lightning-input></template>
                     </div>
-                    <p class="slds-text-body_small">Fonte: {sourceLabel}. Novas execuções concluídas com métodos disponíveis são arquivadas automaticamente quando a fila permite. Arquivos são privados e vinculados à execução pelo manifesto interno.</p>
-                    <template lwc:if={archiveInfo}>
-                        <div class="slds-box slds-theme_shade slds-var-m-vertical_small">
-                            <p>{archiveText}</p><p class="slds-text-body_small">{archiveInfo.message}</p>
-                            <template lwc:if={canExportMethods}><lightning-button label="Exportar métodos arquivados CSV" onclick={exportArchivedMethods} disabled={reportBusy}></lightning-button></template>
-                            <template lwc:if={canArchive}><lightning-button label={archiveLabel} onclick={requestArchive} disabled={archiveDisabled}></lightning-button></template>
-                        </div>
-                    </template>
-                    <template lwc:if={snapshotInfo}>
-                        <div class="slds-box slds-var-m-vertical_small">
-                            <h4 class="slds-text-title_bold">Cobertura histórica</h4>
-                            <p>{snapshotText}</p><p>{snapshotInfo.message}</p>
-                            <p class="slds-text-body_small">Captura da cobertura agregada disponível na data da leitura, não exclusiva do job. Execuções antigas recebem uma captura atual, nunca retroativa.</p>
-                            <template lwc:if={snapshotInfo.firstCapturedAt}><p>Início: <lightning-formatted-date-time value={snapshotInfo.firstCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
-                            <template lwc:if={snapshotInfo.lastCapturedAt}><p>Fim: <lightning-formatted-date-time value={snapshotInfo.lastCapturedAt} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit" second="2-digit"></lightning-formatted-date-time></p></template>
-                            <template lwc:if={canCapture}><lightning-button label={captureLabel} onclick={requestCoverageSnapshot} disabled={managementBusy}></lightning-button></template>
-                            <template lwc:if={canReadHistorical}><lightning-button label="Ver cobertura histórica" onclick={openHistoricalCoverage}></lightning-button><lightning-button label="Exportar cobertura arquivada CSV" onclick={exportArchivedCoverage} disabled={reportBusy}></lightning-button></template>
-                            <div class="slds-border_top slds-var-m-top_small slds-var-p-top_small">
-                                <h4 class="slds-text-title_bold">Armazenamento e retenção</h4>
-                                <p>{storageText}</p>
-                                <lightning-combobox label="Prazo para revisão" value={retentionDays} options={retentionOptions} onchange={changeRetention} disabled={managementBusy}></lightning-combobox>
-                                <lightning-button label="Salvar política" onclick={persistRetention} disabled={managementBusy}></lightning-button>
-                                <lightning-button label="Atualizar armazenamento" onclick={refreshManagement} disabled={managementBusy} class="slds-var-m-left_x-small"></lightning-button>
-                                <template lwc:if={retentionReview}><p>Revisar em <lightning-formatted-date-time value={retentionReview} year="numeric" month="2-digit" day="2-digit"></lightning-formatted-date-time></p></template>
-                                <template lwc:if={retentionDue}><p class="slds-text-color_error">Prazo de revisão atingido.</p></template>
-                                <p class="slds-text-body_small">Prazo contado desde a conclusão da execução (ou criação se não houver conclusão). Nenhum arquivo é excluído automaticamente.</p>
-                            </div>
-                        </div>
-                    </template>
-                    <template lwc:if={reportBusy}><p role="status">Preparando exportação integral do snapshot...</p></template>
-                    <template lwc:if={managementError}><p class="slds-text-color_error" role="alert">{managementError}</p><lightning-button label="Atualizar gestão" onclick={refreshManagement}></lightning-button></template>
-                    <template lwc:if={archiveError}><p class="slds-text-color_error" role="alert">{archiveError}</p></template>
-                    <template lwc:if={detailBusy}><lightning-spinner alternative-text="Carregando resultados" size="small"></lightning-spinner></template>
-                    <template lwc:if={detailError}><p class="slds-text-color_error" role="alert">{detailError}</p></template>
-                    <template lwc:if={detailSummary}>
-                        <p>Tempo remoto: {remoteDuration}</p>
-                        <p>Classes: {detailClasses} · Métodos no resumo: {remoteDetailMethods} · Histórico local: {expectedDetailMethods}</p>
-                        <p class="slds-text-body_small">Página {detailPage} · até 50 métodos (sem métodos de setup)</p>
-                    </template>
-                    <template lwc:if={hasDetailRows}>
-                        <template for:each={detailRows} for:item="method">
-                            <article key={method.id} class="slds-border_top slds-var-p-vertical_small slds-hyphenate">
-                                <p class="slds-text-title_bold">{method.qualifiedClass}.{method.methodName}</p>
-                                <p>{method.outcomeLabel}</p>
-                                <template lwc:if={method.hasFailure}>
-                                    <details><summary>Mensagem e Stack Trace</summary>
-                                        <p class="slds-text-color_error">{method.message}</p>
-                                        <pre class="dto-stack">{method.stackTrace}</pre>
-                                    </details>
-                                </template>
-                            </article>
-                        </template>
-                    </template>
-                    <template lwc:else><p>Nenhum método disponível nesta página.</p></template>
-                    <lightning-button label="Anterior" onclick={previousDetails} disabled={previousDisabled}></lightning-button>
-                    <lightning-button label="Próxima" onclick={nextDetails} disabled={nextDisabled} class="slds-var-m-left_x-small"></lightning-button>
+                    <template lwc:if={loadingTargets}><div class="inline-status" role="status">Carregando targets…</div></template>
+                    <template lwc:if={targetError}><p class="slds-text-color_error slds-var-m-top_x-small" role="alert">{targetError}</p><lightning-button label="Atualizar targets" onclick={loadTargets} disabled={controlDisabled}></lightning-button></template>
+                    <template lwc:if={probeChecking}><div class="connection-line" role="status"><lightning-icon icon-name="utility:refresh" size="xx-small" alternative-text=""></lightning-icon> Verificando conectividade…</div></template>
+                    <template lwc:if={probeReady}><div class="connection-line success" role="status"><lightning-icon icon-name="utility:success" size="xx-small" variant="success" alternative-text=""></lightning-icon>{probeMessage}</div></template>
+                    <template lwc:if={probeProblem}><div class="connection-line error" role="alert"><lightning-icon icon-name="utility:error" size="xx-small" variant="error" alternative-text=""></lightning-icon>{probeMessage}<lightning-button label="Tentar novamente" variant="base" onclick={probe} disabled={submitting}></lightning-button></div></template>
+                    <lightning-input type="checkbox" label="Solicitar Code Coverage" checked={coverage} onchange={changeCoverage} disabled={fullDisabled} class="slds-var-m-top_medium"></lightning-input>
+                    <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><lightning-input type="checkbox" label="Confirmo a execução de todos os testes locais no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={submitting}></lightning-input></div></template>
+                    <template lwc:if={basicOnly}><p class="slds-text-body_small slds-text-color_weak slds-var-m-top_x-small">Fases, cobertura e execução completa requerem a permissão DTO Test Regression.</p></template>
+                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-wrap slds-var-m-top_medium">
+                        <template lwc:if={historyHref}><a href={historyHref} target="_blank" rel="noopener noreferrer">Ver execuções</a></template>
+                        <lightning-button variant="brand" label="Iniciar execução" onclick={submit} disabled={startDisabled}></lightning-button>
+                    </div>
                 </section>
             </template>
-            <a data-report-download="true" hidden aria-hidden="true" tabindex="-1"></a>
-        </div>
-    </lightning-card>
+            <template lwc:if={submitting}><div class="inline-status" role="status">Registrando solicitação…</div></template>
+            <template lwc:if={error}><div class="slds-card__body_inner slds-text-color_error slds-var-m-vertical_small" role="alert">{error}</div></template>
+            <template lwc:if={uncertainSubmission}><div class="slds-card__body_inner"><lightning-button label="Consultar execução antes de tentar novamente" onclick={reconcile} disabled={loadingState}></lightning-button></div></template>
+            <template lwc:if={hasRun}>
+                <section class="summary slds-card__body slds-card__body_inner" aria-label="Acompanhamento da execução" aria-live="polite">
+                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-wrap summary-header"><h3 class="slds-text-heading_small">{runTitle}</h3><span class={stateClass}>{stateLabel}</span></div>
+                    <div class="slds-text-color_weak slds-text-body_small metadata">{targetText} · {phaseText} · {scopeText}</div>
+                    <div class="steps" aria-label="Etapas da execução">
+                        <div class="step"><span class="step-label">Solicitação</span><span>{submissionLabel}</span></div>
+                        <div class="step"><span class="step-label">Execução Apex</span><span>{stateLabel}</span></div>
+                        <div class="step"><span class="step-label">Métodos</span><span>{methodLabel}</span></div>
+                        <div class="step"><span class="step-label">Code Coverage</span><span>{coverageLabel}</span></div>
+                    </div>
+                    <template lwc:if={progressKnown}><lightning-progress-bar value={progressPercent} size="large"></lightning-progress-bar></template>
+                    <div class="slds-text-body_small slds-var-m-top_x-small">{progressText}</div>
+                    <div class="results slds-var-m-top_small">
+                        <div><span class="slds-text-title">Concluídos</span><strong>{completedText}</strong></div>
+                        <div><span class="slds-text-title">Falhas</span><strong>{failedText}</strong></div>
+                        <div><span class="slds-text-title">Duração remota</span><span>Indisponível</span></div>
+                    </div>
+                    <template lwc:if={multiplePending}><p class="slds-text-body_small slds-var-m-top_small">{pendingText}</p></template>
+                    <div class="slds-grid slds-grid_vertical-align-center slds-wrap actions">
+                        <template lwc:if={detailLinkAvailable}><a class="slds-button slds-button_neutral" href={detailsHref} target="_blank" rel="noopener noreferrer">Ver detalhes</a></template>
+                        <template lwc:if={historyHref}><a class="slds-button slds-button_neutral" href={historyHref} target="_blank" rel="noopener noreferrer">Ver execuções</a></template>
+                        <template lwc:if={canResume}><lightning-button label="Retomar monitoramento" onclick={resume}></lightning-button></template>
+                        <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar execução" title="Atualizar execução" onclick={refreshState} disabled={loadingState}></lightning-button-icon>
+                        <template lwc:if={canDismiss}><lightning-button label="Dispensar" variant="base" onclick={dismiss}></lightning-button></template>
+                    </div>
+                    <template lwc:if={storageWarning}><p class="slds-text-body_small slds-text-color_weak">Preferência de dispensa disponível apenas nesta sessão.</p></template>
+                </section>
+            </template>
+        </article>
+    </template>
 </template>

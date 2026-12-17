@@ -6,9 +6,8 @@ public with sharing class DTO_ExecutionController {
         if (!FeatureManagement.checkPermission('DTO_Operate')) throw error('Sem permissão para operar o DTO.');
     }
     private static void verifyBranch(Id branchId) {
-        if (branchId == null || [SELECT COUNT() FROM Flosum__Branch__c WHERE Id = :branchId WITH USER_MODE] != 1) {
-            throw error('Branch indisponível.');
-        }
+        try { DTO_AccessPolicy.requireBranch(branchId); }
+        catch (DTO_AccessPolicy.AccessException ex) { throw error('Branch indisponível.'); }
     }
     @AuraEnabled
     public static Id startTest(Id branchId, Id targetId, String className) {
@@ -33,11 +32,105 @@ public with sharing class DTO_ExecutionController {
                                     String phase, Boolean collectCoverage, Boolean confirmed) {
         authorize();
         verifyBranch(branchId);
-        if (!canReadRegression()) throw error('Atribua DTO Test Admin para usar esta funcionalidade.');
         validateOptions(testLevel, className, phase, confirmed);
+        if (!canReadRegression() && (testLevel != 'RunSpecifiedTests' || phase != 'Standalone' || collectCoverage == true))
+            throw error('Atribua DTO Test Regression para fases, cobertura ou execução completa.');
         DTO_TestTarget__c target = loadTarget(targetId);
-        return persistRequest(buildExecution(branchId,target,testLevel,className,phase,collectCoverage));
+        DTO_TestExecution__c request=buildExecution(branchId,target,testLevel,className,phase,collectCoverage);
+        verifyExecutionOrg(request);
+        return persistRequest(request);
     }
+    // Branch launcher: existing Apex controller access is reused; no new permission grants.
+    @AuraEnabled
+    public static Map<String,Object> branchCapabilities(Id branchId) {
+        try {
+            DTO_AccessPolicy.requireBranch(branchId);
+            return new Map<String,Object>{'allowed'=>true,'fullOptions'=>canReadRegression()};
+        } catch (DTO_AccessPolicy.AccessException ex) {
+            return new Map<String,Object>{'allowed'=>false,'fullOptions'=>false};
+        }
+    }
+    @AuraEnabled
+    public static List<DTO_TestTarget__c> branchTargets(Id branchId) {
+        verifyBranch(branchId);
+        return DTO_ConnectionController.listTargets();
+    }
+    @AuraEnabled
+    public static Map<String,Object> branchProbe(Id branchId,Id targetId) {
+        verifyBranch(branchId);
+        String result=DTO_ConnectionController.testConnection(targetId);
+        return new Map<String,Object>{
+            'message'=>result,'executable'=>result.endsWith('(sandbox).') || result.endsWith('(Developer Edition).')
+        };
+    }
+    @TestVisible private static void verifyExecutionOrg(DTO_TestExecution__c request) {
+        try {
+            String kind=DTO_ConnectionController.verifiedOrgKind(request.CredentialSnapshot__c,request.OrgIdSnapshot__c);
+            if (kind!='sandbox' && kind!='Developer Edition')
+                throw error('Execução bloqueada: target não é sandbox nem Developer Edition.');
+        } catch (AuraHandledException ex) { throw ex; }
+        catch (Exception ex) { throw error('Identidade ou tipo do target não confirmado. Nenhuma execução registrada.'); }
+    }
+
+    private static final Set<String> PANEL_PENDING = new Set<String>{'Requested','Queued','Running','MonitoringPaused','UnknownSubmission'};
+    @AuraEnabled
+    public static Map<String,Object> branchPanelState(Id branchId,Id preferredExecutionId) {
+        verifyBranch(branchId);
+        Id actor=UserInfo.getUserId();
+        Boolean full=canReadRegression();
+        String fields='Id,Name,State__c,ClassName__c,Target__r.Name,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c';
+        if(full) fields+=',TestLevel__c,ExecutionPhase__c,CollectCoverage__c';
+        Map<String,Object> binds=new Map<String,Object>{
+            'branchId'=>branchId,'actor'=>actor,'pending'=>PANEL_PENDING,'preferred'=>preferredExecutionId
+        };
+        String whereClause=' FROM DTO_TestExecution__c WHERE Branch__c=:branchId AND OwnerId=:actor';
+        Integer pendingCount=[SELECT COUNT() FROM DTO_TestExecution__c
+            WHERE Branch__c=:branchId AND OwnerId=:actor AND State__c IN :PANEL_PENDING WITH USER_MODE];
+        List<DTO_TestExecution__c> rows;
+        if(preferredExecutionId!=null) {
+            if(preferredExecutionId.getSObjectType()!=DTO_TestExecution__c.SObjectType)throw error('Execução indisponível.');
+            rows=Database.queryWithBinds('SELECT '+fields+whereClause+' AND Id=:preferred LIMIT 1',binds,AccessLevel.USER_MODE);
+            if(rows.isEmpty())throw error('Execução indisponível.');
+        } else {
+            rows=Database.queryWithBinds('SELECT '+fields+whereClause+' AND State__c IN :pending ORDER BY CreatedDate DESC,Id DESC LIMIT 1',binds,AccessLevel.USER_MODE);
+            if(rows.isEmpty()) rows=Database.queryWithBinds('SELECT '+fields+whereClause+' ORDER BY CreatedDate DESC,Id DESC LIMIT 1',binds,AccessLevel.USER_MODE);
+        }
+        if(rows.isEmpty())return new Map<String,Object>{'run'=>null,'pendingCount'=>pendingCount};
+        DTO_TestExecution__c row=rows[0];
+        Id runId=row.Id;
+        // Only internal manifests for the same owner/Branch already authorized in USER_MODE.
+        List<DTO_TestExecution__c> internalRows=[
+            SELECT Id,SnapshotManifest__c,CoverageManifest__c,MethodsCompleted__c
+            FROM DTO_TestExecution__c WHERE Id=:runId AND OwnerId=:actor AND Branch__c=:branchId
+            WITH SYSTEM_MODE LIMIT 1
+        ];
+        if(internalRows.isEmpty())throw error('Execução indisponível.');
+        return new Map<String,Object>{'run'=>panelProjection(row,internalRows[0],full),'pendingCount'=>pendingCount};
+    }
+    @TestVisible private static Map<String,Object> panelProjection(DTO_TestExecution__c row,DTO_TestExecution__c internalRow,Boolean full) {
+        String methods='Unavailable', coverage='Unavailable';
+        try { methods=panelArchiveState(DTO_ResultArchive.status(internalRow).get('state')); }catch(Exception ignored){}
+        try { coverage=panelArchiveState(DTO_CoverageArchive.comparisonInfo(internalRow).get('state')); }catch(Exception ignored){}
+        Map<String,Object> out=new Map<String,Object>{
+            'id'=>row.Id,'name'=>row.Name,'state'=>row.State__c,'className'=>row.ClassName__c,
+            'targetName'=>row.Target__r==null?null:row.Target__r.Name,
+            'enqueued'=>row.MethodsEnqueued__c,'completed'=>row.MethodsCompleted__c,'failed'=>row.MethodsFailed__c,
+            'createdAt'=>row.CreatedDate,'completedAt'=>row.CompletedAt__c,
+            'methodState'=>methods,'coverageState'=>coverage
+        };
+        if(full) {
+            out.put('testLevel',row.TestLevel__c);out.put('phase',row.ExecutionPhase__c);
+            out.put('coverageRequested',row.CollectCoverage__c);
+        }
+        // The remote elapsed time is not stored on the execution; never label local elapsed as remote.
+        return out;
+    }
+    private static String panelArchiveState(Object value) {
+        Set<String> allowed=new Set<String>{'NotArchived','Collecting','Complete','Incomplete','Paused','Failed'};
+        String state=String.valueOf(value);
+        return allowed.contains(state)?state:'Unavailable';
+    }
+
     @TestVisible private static void validateOptions(String testLevel, String className, String phase, Boolean confirmed) {
         if (testLevel != 'RunSpecifiedTests' && testLevel != 'RunLocalTests') throw error('Nível de teste inválido.');
         if (phase != 'Pre-Deployment' && phase != 'Post-Deployment' && phase != 'Standalone') throw error('Fase inválida.');
