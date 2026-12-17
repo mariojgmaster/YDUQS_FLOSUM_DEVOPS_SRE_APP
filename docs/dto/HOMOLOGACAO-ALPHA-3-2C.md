@@ -10,3 +10,5 @@ A cobertura agregada inclui contribuições de outros testes. ApexCodeCoverage i
 6. Verificar histórico de métodos e snapshots arquivados; nenhuma nova permissão necessária se o principal já possuir View Setup and Configuration.
 Fontes: https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apexcodecoverageaggregate.html
 https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apexcodecoverage.html
+
+Homologação funcional: 12/12 critérios aprovados pelo operador, incluindo comparação de cobertura com o target, regressões do histórico e snapshots e ausência de novas atribuições. Evidência visual confirma percentuais calculados e componente de cobertura zero. Nenhum identificador de cliente no Git.
