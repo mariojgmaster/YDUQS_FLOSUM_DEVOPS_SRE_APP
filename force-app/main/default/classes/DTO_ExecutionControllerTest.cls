@@ -380,4 +380,28 @@ private class DTO_ExecutionControllerTest {
             catch(AuraHandledException e){System.assert(e.getMessage().contains('conclusão'));}
         }
     }
+    @IsTest static void comparesCoverageOnlyWithCompleteSnapshots(){
+        DTO_TestExecution__c pre=new DTO_TestExecution__c(State__c='Passed'),post=new DTO_TestExecution__c(State__c='Passed');
+        insert as system new List<DTO_TestExecution__c>{pre,post};
+        List<DTO_TestExecution__c> pair=new List<DTO_TestExecution__c>{pre,post};
+        try{DTO_ExecutionController.coverageIndexForPair(pair,'Pre',0);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Capture'));}
+        for(DTO_TestExecution__c r:pair){
+            Map<String,Object> m=new Map<String,Object>{'schema'=>1,'state'=>'Collecting','count'=>0,'pages'=>new List<Object>()};
+            Map<String,Object> page=new Map<String,Object>{'items'=>new List<Map<String,Object>>{
+                new Map<String,Object>{'id'=>'fixture','componentId'=>'01p000000000001','name'=>'Example','covered'=>8,'uncovered'=>2,'percent'=>80}},
+                'nextCursor'=>null,'source'=>'ApexCodeCoverageAggregate','capturedAt'=>System.now()};
+            DTO_CoverageArchive.append(r,m,page,null);r.CoverageManifest__c=JSON.serialize(m);
+        }
+        System.assertEquals(1,DTO_ExecutionController.coverageIndexForPair(pair,'Pre',0).get('expected'));
+        System.assertEquals(1,DTO_ExecutionController.coverageIndexForPair(pair,'Post',0).get('expected'));
+        try{DTO_ExecutionController.coverageIndexForPair(pair,'Post',2);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('integridade'));}
+        try{DTO_ExecutionController.coverageIndexForPair(pair,'wrong',0);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Lado'));}
+    }
+    @IsTest static void newEndpointsRequireBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.compareCoverageIndex(null,null,null,'Pre',0);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.deploymentCandidates(null,null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+            try{DTO_ExecutionController.associateDeployment(null,null,null,null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }

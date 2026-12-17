@@ -10,3 +10,5 @@ Action 49962815451: dry-run falhou antes dos testes, pois `end` é identificador
 
 ## Revalidação de cobertura
 Action 49963749277: compilação aprovada e 57/57 testes sem falhas, mas DTO_ExecutionController com 73% de cobertura (evidência da tela Salesforce). Testar caminhos reais de consulta em USER_MODE, leitura de par, índice Pre/Post com Files íntegros, snapshots ausentes, paginação inválida, execução ativa e IDs inválidos. Helpers privados separados da autorização pública sem bypass em produção. Manter os cinco testes relacionados e o requisito de cobertura. Acompanhar o dry-run antes de liberar homologação; distinguir status do deploy. Nenhuma mudança de PS, credenciais ou manifest.
+
+Aceite final: 14/14 critérios aprovados pelo operador; deploy confirmado na Action 49964406918, 58 Apex, 179 executor e 12 Jest, sem advertências de cobertura.

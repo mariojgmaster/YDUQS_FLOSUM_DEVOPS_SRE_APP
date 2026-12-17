@@ -110,4 +110,20 @@ private class DTO_CoverageArchiveTest {
         System.assertEquals(original,reload(r.Id).CoverageManifest__c);
         System.assertEquals(0,DTO_CoverageArchive.management(reload(r.Id)).get('fileCount'));
     }
+    @IsTest static void indexesVerifiedCoveragePages(){
+        DTO_TestExecution__c r=run();Map<String,Object> m=manifest();
+        DTO_CoverageArchive.append(r,m,page('one','one'),null);
+        DTO_CoverageArchive.append(r,m,page('two',null),'one');
+        r.CoverageManifest__c=JSON.serialize(m);
+        Map<String,Object> info=DTO_CoverageArchive.comparisonInfo(r);
+        System.assertEquals('Complete',info.get('state'));
+        Map<String,Object> index=DTO_CoverageArchive.componentIndex(r,0);
+        System.assertEquals(2,((List<Object>)index.get('items')).size());
+        System.assertEquals(2,index.get('expected'));System.assertEquals(null,index.get('nextOffset'));
+        System.assertEquals(1,((List<Object>)DTO_CoverageArchive.componentIndex(r,1).get('items')).size());
+        try{DTO_CoverageArchive.componentIndex(r,2);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('inválida'));}
+        ((Map<String,Object>)((List<Object>)m.get('pages'))[1]).put('sha256','bad');
+        r.CoverageManifest__c=JSON.serialize(m);
+        try{DTO_CoverageArchive.componentIndex(r,1);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('Integridade'));}
+    }
 }

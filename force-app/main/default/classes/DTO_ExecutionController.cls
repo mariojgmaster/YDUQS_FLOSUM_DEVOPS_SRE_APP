@@ -156,7 +156,7 @@ public with sharing class DTO_ExecutionController {
         DTO_TestExecution__c run = [
             SELECT Id, OwnerId, Branch__c, Target__c, State__c, RemoteJobId__c, RunResultId__c,
                 CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c, SnapshotManifest__c,
-                CoverageManifest__c, RetentionDays__c, CompletedAt__c, CreatedDate, CollectCoverage__c, Name, TestLevel__c, ExecutionPhase__c, ClassName__c, MethodsEnqueued__c, MethodsFailed__c
+                CoverageManifest__c, RetentionDays__c, CompletedAt__c, CreatedDate, CollectCoverage__c, Name, TestLevel__c, ExecutionPhase__c, ClassName__c, MethodsEnqueued__c, MethodsFailed__c, DeploymentEvidence__c
             FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
             AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
         ];
@@ -408,6 +408,37 @@ public with sharing class DTO_ExecutionController {
                 result.put('classesCompleted',page.get('classesCompleted'));
             }
         }catch(Exception e){result.put('archiveState','Unavailable');}
+        try{result.put('coverage',DTO_CoverageArchive.comparisonInfo(run));}
+        catch(Exception e){result.put('coverage',new Map<String,Object>{'state'=>'Unavailable'});}
         return result;
+    }
+
+    @AuraEnabled
+    public static Map<String,Object> compareCoverageIndex(Id branchId,Id preId,Id postId,String side,Integer offset){
+        return coverageIndexForPair(loadComparisonPair(branchId,preId,postId),side,offset);
+    }
+    @TestVisible private static Map<String,Object> coverageIndexForPair(List<DTO_TestExecution__c> pair,String side,Integer offset){
+        if(side!='Pre'&&side!='Post')throw error('Lado inválido.');
+        try{
+            if(DTO_CoverageArchive.comparisonInfo(pair[0]).get('state')!='Complete'||
+                DTO_CoverageArchive.comparisonInfo(pair[1]).get('state')!='Complete')
+                throw error('Capture a cobertura dos dois resultados antes de comparar.');
+            return DTO_CoverageArchive.componentIndex(side=='Pre'?pair[0]:pair[1],offset);
+        }catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Snapshot de cobertura indisponível ou integridade não confirmada.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> deploymentCandidates(Id branchId,Id preId,Id postId){
+        List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        try{return DTO_DeploymentEvidence.candidates(pair[0],pair[1]);}
+        catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Não foi possível ler Metadata Logs. Verifique acesso ao Flosum.');}
+    }
+    @AuraEnabled
+    public static Map<String,Object> associateDeployment(Id branchId,Id preId,Id postId,Id logId){
+        List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        try{return DTO_DeploymentEvidence.associate(pair[0],pair[1],logId);}
+        catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Não foi possível confirmar a associação ao deployment.');}
     }
 }
