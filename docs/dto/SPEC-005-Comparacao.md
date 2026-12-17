@@ -8,3 +8,9 @@ Comparação nominal paginada de métodos (novas falhas, corrigidos, adicionados
 2. Na Branch clicar Comparar Pre × Post, selecionar ambas as execuções e comparar. Conferir status, métodos, falhas e deltas, tempo remoto e classes se arquivos disponíveis. Nenhum job adicional.
 3. Selecionar pares incompatíveis se existentes (target, escopo ou cronologia diferentes); devem ser rejeitados. Execuções Standalone não aparecem.
 4. Fechar e reabrir a comparação e verificar regressões de conexão, execução, arquivos, cobertura e retenção. Sem novas atribuições.
+
+## Aceite 0.2.0-alpha.1
+12/12 critérios aprovados pelo operador; Action 49961253374 confirmou dry-run e deploy efetivo de d98cf1e0afeb6cd168c411964d24f24734a7db8f, 55/55 Apex, 179/179 executor e 10/10 Jest.
+
+## 0.2.0-alpha.2
+Comparação nominal sob demanda, somente dois snapshots completos e mesmo par validado em cada solicitação. Índice enxuto de identidade namespace/classe/método (case-insensitive) e outcome, verificação de hash por página, cadeia de cursores e contagem final. Até quatro páginas por chamada, lote reduzido para arquivos grandes; máximo 10.000 métodos por execução. Sem transmissão de stack traces neste índice. UI compara localmente, categorias mutuamente exclusivas: nova falha (Pass/Skip → Fail/CompileFail), corrigido (Fail/CompileFail → Pass), persistente (ambos falham), adicionado, ausente, outras mudanças e sem alteração. Falha em teste novo fica em Adicionados; ausência não comprova exclusão. Bloquear resultado parcial, identidade duplicada ou arquivo indisponível. Busca/filtro e paginação visual de 50. Sem nova execução Apex, persistência de diff, PS ou credenciais. Validação de escala real de 3.400 métodos permanece pendente; páginas grandes dependem de heap da leitura histórica existente.

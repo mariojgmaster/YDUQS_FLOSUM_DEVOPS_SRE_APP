@@ -1,3 +1,4 @@
+import compareMethodIndex from '@salesforce/apex/DTO_ExecutionController.compareMethodIndex';
 import compareExecutions from '@salesforce/apex/DTO_ExecutionController.compareExecutions';
 import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
 import historicalCoveragePage from '@salesforce/apex/DTO_ExecutionController.historicalCoveragePage';
@@ -24,6 +25,8 @@ export default class DtoConnectionPanel extends LightningElement {
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     phases=[{label:'Standalone — diagnóstico',value:'Standalone'},{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'}];
     comparisonOpen=false;comparisonBusy=false;comparisonError='';comparisonResult;preId='';postId='';comparisonGeneration=0;
+    nominalBusy=false;nominalError='';nominalResult;nominalLoaded=0;nominalFilter='changes';nominalSearch='';nominalPage=0;nominalGeneration=0;
+    nominalOptions=[{label:'Alterações e falhas persistentes',value:'changes'},{label:'Novas falhas',value:'regression'},{label:'Corrigidos',value:'fixed'},{label:'Falhas persistentes',value:'persistent'},{label:'Adicionados',value:'added'},{label:'Ausentes no Post',value:'missing'},{label:'Outras mudanças',value:'changed'},{label:'Sem alteração',value:'unchanged'},{label:'Todos',value:'all'}];
     snapshotInfo;managementBusy=false;managementError='';retentionDays='0';managementGeneration=0;coverageRunId;
     retentionOptions=[{label:'Indefinida',value:'0'},{label:'90 dias',value:'90'},{label:'180 dias',value:'180'},{label:'365 dias',value:'365'},{label:'730 dias',value:'730'}];
     coverageOpen=false;coverageBusy=false;coverageError='';coverageRows=[];coverageNext=null;coverageCursor=null;coverageBack=[];coverageGeneration=0;coverageAt='';
@@ -31,7 +34,7 @@ export default class DtoConnectionPanel extends LightningElement {
     detailRunId;detailRows=[];detailSummary;detailError='';detailBusy=false;detailCursor=null;detailNext=null;detailBack=[];detailGeneration=0;
     runs=[];historyError='';timer;loadingHistory=false;
     connectedCallback(){this.load();if(this.recordId)this.refresh();this.timer=setInterval(()=>{if(this.hasActive)this.refresh();if(this.archiveCollecting)this.refreshArchive();if(this.snapshotCollecting||this.archiveCollecting)this.refreshManagement();},15000);}
-    disconnectedCallback(){clearInterval(this.timer);}
+    disconnectedCallback(){clearInterval(this.timer);this.nominalGeneration++;}
     get disabled(){return this.busy||!this.selected;}
     get localMode(){return this.mode==='RunLocalTests';}
     get singleMode(){return !this.localMode;}
@@ -39,10 +42,84 @@ export default class DtoConnectionPanel extends LightningElement {
     get messageClass(){return this.failed?'slds-text-color_error':'slds-text-color_success';}
     get hasActive(){return this.runs.some(r=>['Requested','Queued','Running'].includes(r.State__c));}
     get hasRuns(){return this.runs.length>0;}
+
+    resetNominal(){this.nominalGeneration++;this.nominalBusy=false;this.nominalError='';this.nominalResult=undefined;this.nominalLoaded=0;this.nominalPage=0;this.nominalFilter='changes';this.nominalSearch='';}
+    get nominalReady(){return this.comparisonResult?.pre?.archiveState==='Complete'&&this.comparisonResult?.post?.archiveState==='Complete';}
+    get nominalDisabled(){return !this.nominalReady||this.nominalBusy||this.comparisonBusy;}
+    get nominalProgress(){const total=Number(this.comparisonResult?.pre?.completed||0)+Number(this.comparisonResult?.post?.completed||0);return total?Math.min(100,Math.floor(100*this.nominalLoaded/total)):0;}
+    async loadNominalSide(side,expected,generation){
+        const index=new Map();let offset=0,steps=0,totalPages=null;
+        do{
+            if(generation!==this.nominalGeneration)return null;
+            if(++steps>200)throw new Error('Limite de páginas excedido.');
+            const page=await compareMethodIndex({branchId:this.recordId,preId:this.preId,postId:this.postId,side,offset});
+            if(generation!==this.nominalGeneration)return null;
+            if(!Array.isArray(page?.items)||page.items.length>200||Number(page.expected)!==expected||
+               !Number.isInteger(page.totalPages)||page.totalPages<1||page.totalPages>200||
+               (totalPages!==null&&totalPages!==page.totalPages))throw new Error('Índice de métodos inconsistente.');
+            totalPages=page.totalPages;
+            for(const row of page.items){
+                if(typeof row.className!=='string'||!row.className.trim()||typeof row.methodName!=='string'||!row.methodName.trim()||
+                   typeof row.outcome!=='string'||!row.outcome.trim())throw new Error('Identidade de método incompleta.');
+                const key=JSON.stringify([row.namespaceName||'',row.className,row.methodName].map(v=>String(v).toLowerCase()));
+                if(index.has(key))throw new Error('Método duplicado no snapshot; comparação não confirmada.');
+                index.set(key,{name:[row.namespaceName,row.className,row.methodName].filter(Boolean).join('.'),outcome:row.outcome});
+            }
+            this.nominalLoaded+=page.items.length;
+            if(index.size>expected)throw new Error('Contagem de métodos divergente.');
+            const next=page.nextOffset;
+            if(next!=null&&(!Number.isInteger(next)||next<=offset||next>=totalPages))throw new Error('Paginação inválida.');
+            offset=next;
+        }while(offset!=null);
+        if(index.size!==expected)throw new Error('Contagem de métodos divergente.');
+        return index;
+    }
+    async compareMethods(){
+        if(this.nominalDisabled)return;
+        this.resetNominal();const generation=++this.nominalGeneration;this.nominalBusy=true;
+        try{
+            const a=Number(this.comparisonResult.pre.completed),b=Number(this.comparisonResult.post.completed);
+            if(!Number.isInteger(a)||!Number.isInteger(b)||a<1||b<1||a>10000||b>10000)throw new Error('Volume fora do limite do snapshot.');
+            const pre=await this.loadNominalSide('Pre',a,generation);if(!pre||generation!==this.nominalGeneration)return;
+            const post=await this.loadNominalSide('Post',b,generation);if(!post||generation!==this.nominalGeneration)return;
+            const counts={regression:0,fixed:0,persistent:0,added:0,missing:0,changed:0,unchanged:0};
+            const labels={regression:'Nova falha',fixed:'Corrigido',persistent:'Falha persistente',added:'Adicionado',missing:'Ausente no Post',changed:'Outra mudança',unchanged:'Sem alteração'};
+            const fail=v=>v==='Fail'||v==='CompileFail';
+            const rows=[];
+            for(const key of new Set([...pre.keys(),...post.keys()])){
+                const before=pre.get(key),after=post.get(key);
+                const x=before?.outcome,y=after?.outcome;
+                let category;
+                if(!before)category='added';
+                else if(!after)category='missing';
+                else if(fail(x)&&fail(y))category='persistent';
+                else if((x==='Pass'||x==='Skip')&&fail(y))category='regression';
+                else if(fail(x)&&y==='Pass')category='fixed';
+                else category=x===y?'unchanged':'changed';
+                counts[category]++;rows.push({key,name:after?.name||before.name,pre:x||'—',post:y||'—',category,label:labels[category]});
+            }
+            rows.sort((x,y)=>x.name.localeCompare(y.name));
+            this.nominalResult={counts,rows};
+        }catch(e){if(generation===this.nominalGeneration)this.nominalError=e?.body?.message||e?.message||'Não foi possível comparar os métodos.';}
+        finally{if(generation===this.nominalGeneration)this.nominalBusy=false;}
+    }
+    get nominalCounts(){if(!this.nominalResult)return [];return this.nominalOptions.filter(o=>!['changes','all'].includes(o.value)).map(o=>({key:o.value,label:o.label,count:this.nominalResult.counts[o.value]}));}
+    get nominalFiltered(){
+        const q=this.nominalSearch.trim().toLowerCase();
+        return (this.nominalResult?.rows||[]).filter(r=>(this.nominalFilter==='all'||(this.nominalFilter==='changes'?r.category!=='unchanged':r.category===this.nominalFilter))&&(!q||r.name.toLowerCase().includes(q)));
+    }
+    get nominalRows(){return this.nominalFiltered.slice(this.nominalPage*50,this.nominalPage*50+50);}
+    get nominalPageText(){return this.nominalFiltered.length?(this.nominalPage+1)+' / '+Math.ceil(this.nominalFiltered.length/50)+' · '+this.nominalFiltered.length+' métodos':'Nenhum método neste filtro.';}
+    get nominalPrevDisabled(){return this.nominalPage===0;}
+    get nominalNextDisabled(){return (this.nominalPage+1)*50>=this.nominalFiltered.length;}
+    changeNominalFilter(event){this.nominalFilter=event.detail.value;this.nominalPage=0;}
+    changeNominalSearch(event){this.nominalSearch=event.target.value||'';this.nominalPage=0;}
+    previousNominal(){if(!this.nominalPrevDisabled)this.nominalPage--;}
+    nextNominal(){if(!this.nominalNextDisabled)this.nominalPage++;}
     comparisonOptions(phase){return this.runs.filter(r=>r.ExecutionPhase__c===phase&&['Passed','Failed'].includes(r.State__c)).map(r=>({label:r.Name+' · '+r.targetName+' · '+r.scope+' · '+r.State__c,value:r.Id}));}
     get preOptions(){return this.comparisonOptions('Pre-Deployment');}
     get postOptions(){return this.comparisonOptions('Post-Deployment');}
-    get compareDisabled(){return this.comparisonBusy||!this.preId||!this.postId;}
+    get compareDisabled(){return this.comparisonBusy||this.nominalBusy||!this.preId||!this.postId;}
     get comparisonAvailable(){return this.regression&&this.hasRuns;}
     get comparisonRows(){
         if(!this.comparisonResult)return [];
@@ -60,12 +137,12 @@ export default class DtoConnectionPanel extends LightningElement {
     get comparisonPreName(){return this.comparisonResult?.pre?.name;}
     get comparisonPostName(){return this.comparisonResult?.post?.name;}
     openComparison(){this.closeComparison();this.comparisonOpen=true;}
-    closeComparison(){this.comparisonGeneration++;this.comparisonOpen=false;this.comparisonBusy=false;this.comparisonError='';this.comparisonResult=undefined;this.preId='';this.postId='';}
-    changePre(event){this.preId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
-    changePost(event){this.postId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
+    closeComparison(){this.resetNominal();this.comparisonGeneration++;this.comparisonOpen=false;this.comparisonBusy=false;this.comparisonError='';this.comparisonResult=undefined;this.preId='';this.postId='';}
+    changePre(event){this.resetNominal();this.preId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
+    changePost(event){this.resetNominal();this.postId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
     async runComparison(){
         if(this.compareDisabled)return;
-        const generation=++this.comparisonGeneration;this.comparisonBusy=true;this.comparisonError='';this.comparisonResult=undefined;
+        this.resetNominal();const generation=++this.comparisonGeneration;this.comparisonBusy=true;this.comparisonError='';this.comparisonResult=undefined;
         try{const result=await compareExecutions({branchId:this.recordId,preId:this.preId,postId:this.postId});
             if(generation===this.comparisonGeneration)this.comparisonResult=result;
         }catch(e){if(generation===this.comparisonGeneration)this.comparisonError=e?.body?.message||'Não foi possível comparar as execuções.';}

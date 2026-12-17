@@ -1,3 +1,4 @@
+import compareMethodIndex from '@salesforce/apex/DTO_ExecutionController.compareMethodIndex';
 import compareExecutions from '@salesforce/apex/DTO_ExecutionController.compareExecutions';
 import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
 import historicalCoveragePage from '@salesforce/apex/DTO_ExecutionController.historicalCoveragePage';
@@ -31,6 +32,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.captureCoverage',()=>({defau
 jest.mock('@salesforce/apex/DTO_ExecutionController.historicalCoveragePage',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.saveRetention',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.compareExecutions',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.compareMethodIndex',()=>({default:jest.fn()}),{virtual:true});
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
@@ -141,5 +143,35 @@ describe('DTO connectivity and runner',()=>{
   expect(compareExecutions).toHaveBeenCalledWith({branchId:'branch1',preId:'pre',postId:'post'});
   expect(e.shadowRoot.textContent).toContain('Métodos com falha');expect(e.shadowRoot.textContent).toContain('+2');
   expect(startExecution).not.toHaveBeenCalled();expect(startTest).not.toHaveBeenCalled();
+ });
+ function method(name,outcome){return {className:'ExampleTest',methodName:name,outcome};}
+ async function compared(preCount,postCount){
+  regressionAvailable.mockResolvedValue(true);
+  listExecutions.mockResolvedValue([{Id:'pre',Name:'DTO-001',ExecutionPhase__c:'Pre-Deployment',State__c:'Passed',TestLevel__c:'RunLocalTests'},{Id:'post',Name:'DTO-002',ExecutionPhase__c:'Post-Deployment',State__c:'Failed',TestLevel__c:'RunLocalTests'}]);
+  compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:preCount,archiveState:'Complete'},post:{name:'DTO-002',state:'Failed',completed:postCount,archiveState:'Complete'}});
+  const e=mount();await flush();button(e,'Comparar Pre × Post').click();await flush();
+  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox')];
+  combos.find(c=>c.label==='Pre-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'pre'}}));
+  combos.find(c=>c.label==='Post-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'post'}}));await flush();
+  button(e,'Comparar execuções').click();await flush();return e;
+ }
+ it('classifies nominal changes from all verified pages',async()=>{
+  const e=await compared(4,4);
+  compareMethodIndex.mockResolvedValueOnce({items:[method('regressed','Pass'),method('fixed','Fail')],expected:4,totalPages:2,nextOffset:1})
+   .mockResolvedValueOnce({items:[method('missing','Pass'),method('same','Pass')],expected:4,totalPages:2,nextOffset:null})
+   .mockResolvedValueOnce({items:[method('regressed','Fail'),method('fixed','Pass'),method('added','Pass'),method('same','Pass')],expected:4,totalPages:1,nextOffset:null});
+  button(e,'Comparar métodos').click();await flush();await flush();
+  expect(compareMethodIndex).toHaveBeenCalledTimes(3);
+  expect(e.shadowRoot.textContent).toContain('ExampleTest.regressed');expect(e.shadowRoot.textContent).toContain('ExampleTest.fixed');
+  expect(e.shadowRoot.textContent).toContain('ExampleTest.missing');expect(e.shadowRoot.textContent).toContain('ExampleTest.added');
+  expect(e.shadowRoot.textContent).not.toContain('ExampleTest.same');
+  expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('rejects duplicate identities instead of showing a partial diff',async()=>{
+  const e=await compared(2,2);
+  compareMethodIndex.mockResolvedValueOnce({items:[method('dup','Pass'),method('DUP','Fail')],expected:2,totalPages:1,nextOffset:null});
+  button(e,'Comparar métodos').click();await flush();await flush();
+  expect(e.shadowRoot.textContent).toContain('Método duplicado');
+  expect(e.shadowRoot.textContent).not.toContain('ExampleTest.dup');
  });
 });

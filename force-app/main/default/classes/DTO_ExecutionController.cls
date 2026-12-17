@@ -323,6 +323,21 @@ public with sharing class DTO_ExecutionController {
 
     @AuraEnabled
     public static Map<String,Object> compareExecutions(Id branchId,Id preId,Id postId){
+        List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        return summarizePair(pair[0],pair[1]);
+    }
+    @AuraEnabled
+    public static Map<String,Object> compareMethodIndex(Id branchId,Id preId,Id postId,String side,Integer offset){
+        List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        if(side!='Pre'&&side!='Post')throw error('Lado inválido.');
+        try{
+            if(!DTO_ResultArchive.isComplete(pair[0])||!DTO_ResultArchive.isComplete(pair[1]))
+                throw error('Arquive os dois resultados antes de comparar métodos.');
+            return DTO_ResultArchive.methodIndex(side=='Pre'?pair[0]:pair[1],offset);
+        }catch(AuraHandledException e){throw e;}
+        catch(Exception e){throw error('Snapshot indisponível, incompleto ou integridade não confirmada.');}
+    }
+    private static List<DTO_TestExecution__c> loadComparisonPair(Id branchId,Id preId,Id postId){
         authorize();
         verifyBranch(branchId);
         if(!canReadRegression())throw error('Atribua DTO Test Admin para comparar execuções.');
@@ -338,7 +353,7 @@ public with sharing class DTO_ExecutionController {
         if(visible.size()!=2)throw error('Execuções indisponíveis.');
         DTO_TestExecution__c pre=getDetailRun(branchId,preId),post=getDetailRun(branchId,postId);
         validatePair(pre,post);
-        return summarizePair(pre,post);
+        return new List<DTO_TestExecution__c>{pre,post};
     }
     @TestVisible private static void validatePair(DTO_TestExecution__c pre,DTO_TestExecution__c post){
         if(pre.ExecutionPhase__c!='Pre-Deployment'||post.ExecutionPhase__c!='Post-Deployment')
