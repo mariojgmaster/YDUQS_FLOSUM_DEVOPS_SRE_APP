@@ -29,3 +29,20 @@ S2 (incremento posterior): serviço autorizado para Branch e arquivo, sem métod
 Catálogo confiável: config/salesforce-devops/catalog.json. Reutilizar SDOA PLAN existente com pacote fechado, somente após revisão do Git/CI. GitHub Environment da sandbox já cadastrado; não recriar ECA/JWT. Não verificar nem imprimir segredo. Repositório público: guardar só status sanitizado e resultados de testes; nunca publicar IDs de registros, donos, arquivos, payloads ou dados reais. Não criar workflow novo nem rerun automático.
 
 Referências: https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-keywords-sharing.html ; https://developer.salesforce.com/docs/platform/apex-ref/references/apex-ref/apex-class-system-accesslevel.html ; https://developer.salesforce.com/docs/platform/object-reference/references/standard-objects/object-contentversion.html .
+
+## Diagnóstico da primeira execução
+
+PLAN Issue #369, Action 50101103401, commit 33d1a49961541484e1c4c0fe9b44c46020b83d78: autenticação sandbox/candidato aprovados, zero erros de componente, uma falha Apex no método agregado, nenhum teste com sucesso confirmado, zero warnings de cobertura, nenhum deploy real. O artefato sanitizado não fornece a mensagem da exceção; não é possível atribuir a falha à leitura de Files ou ao setup. Não repetir o mesmo commit.
+
+O próximo candidato divide o teste agregado em etapas independentes para aproveitar o identificador seguro do método no relatório, sem ampliar privilégios:
+1. stage01 — usuário comum sem DTO;
+2. stage02 — atribuição do Operator e Custom Permission;
+3. stage03 — leitura da própria execução;
+4. stage04 — criação e leitura do próprio File;
+5. stage05 — negativa de acesso nativo à execução de outro usuário;
+6. stage06 — negativa de acesso nativo ao File de outro usuário;
+7. stage07 — leitura mediada da execução sem alteração de acesso nativo;
+8. stage08 — leitura mediada do File privado sem alteração de acesso nativo;
+9. stage09 — negativa do endpoint legado sem DTO.
+
+O fallback de perfil considera exclusivamente licença Salesforce e ausência de View All Data/Modify All Data. Os testes de privacidade continuam obrigatórios; não presumir ausência de permissões específicas de objetos/arquivos. A prova S1 exige todos os estágios aprovados.
