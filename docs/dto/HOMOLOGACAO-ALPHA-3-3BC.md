@@ -13,3 +13,5 @@ Fontes: https://developer.salesforce.com/docs/platform/api-tooling/references/to
 
 ## Homologação parcial e reconciliação
 Operador aprovou 4/4 regressões e 8/8 critérios de cobertura histórica, 7 critérios de armazenamento/retenção pendentes (não classificados como falhas). A execução CI 49954738816 registrou 50 testes sem erros, compilação aprovada e uma advertência de cobertura; não houve deploy efetivo nesse workflow. Evidência do operador não comprova o SHA implantado. Revalidar o pacote completo sem reduzir cobertura, ampliar testes de persistência transacional, lease, retomada e retenção sem exclusão; diagnóstico sanitizado enumera somente nomes de componentes já allowlisted. Não alterar credenciais nem PS. Confirmar seção de armazenamento e retenção depois de deploy confirmado.
+
+Homologação final: 19/19 critérios aprovados pelo operador, incluindo sete critérios de armazenamento/retenção. Action 49959736831 confirmou dry-run e deploy efetivo com 53/53 testes Apex, nenhuma advertência de cobertura; 179 testes executor e 9 Jest aprovados. Commit 154fc896a6025458f54d5e3a9bc79470223d6921.

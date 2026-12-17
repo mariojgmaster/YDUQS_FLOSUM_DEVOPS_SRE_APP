@@ -59,6 +59,30 @@
                     <h3 class="slds-text-heading_small">Execuções nesta Branch</h3>
                     <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar histórico" title="Atualizar histórico" onclick={refresh} disabled={loadingHistory}></lightning-button-icon>
                 </div>
+                <template lwc:if={comparisonAvailable}><lightning-button label="Comparar Pre × Post" onclick={openComparison} class="slds-var-m-top_small"></lightning-button></template>
+                <template lwc:if={comparisonOpen}>
+                    <section class="slds-box slds-var-m-top_small" aria-label="Comparação Pre e Post Deployment">
+                        <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center">
+                            <h3 class="slds-text-heading_small">Pre × Post Deployment</h3>
+                            <lightning-button-icon icon-name="utility:close" alternative-text="Fechar comparação" onclick={closeComparison}></lightning-button-icon>
+                        </div>
+                        <p class="slds-text-body_small">Selecione duas execuções concluídas entre as 20 mais recentes desta Branch. Fases declaradas pelo RM; não comprovam vínculo com um deploy real.</p>
+                        <lightning-combobox label="Pre-Deployment" value={preId} options={preOptions} onchange={changePre} disabled={comparisonBusy}></lightning-combobox>
+                        <lightning-combobox label="Post-Deployment" value={postId} options={postOptions} onchange={changePost} disabled={comparisonBusy}></lightning-combobox>
+                        <lightning-button label="Comparar execuções" onclick={runComparison} disabled={compareDisabled} class="slds-var-m-top_small"></lightning-button>
+                        <template lwc:if={comparisonBusy}><lightning-spinner alternative-text="Comparando" size="small"></lightning-spinner></template>
+                        <template lwc:if={comparisonError}><p class="slds-text-color_error" role="alert">{comparisonError}</p></template>
+                        <template lwc:if={comparisonResult}>
+                            <div class="slds-scrollable_x slds-var-m-top_small">
+                                <table class="slds-table slds-table_bordered slds-table_cell-buffer">
+                                    <thead><tr><th scope="col">Indicador</th><th scope="col">Pre · {comparisonPreName}</th><th scope="col">Post · {comparisonPostName}</th><th scope="col">Δ Post − Pre</th></tr></thead>
+                                    <tbody><template for:each={comparisonRows} for:item="item"><tr key={item.key}><th scope="row">{item.label}</th><td>{item.pre}</td><td>{item.post}</td><td>{item.delta}</td></tr></template></tbody>
+                                </table>
+                            </div>
+                            <p class="slds-text-body_small slds-var-m-top_small">Comparação de indicadores. Contagens iguais não garantem métodos iguais. Tempo remoto exige uma página arquivada íntegra. Sem análise nominal ou delta de cobertura nesta versão.</p>
+                        </template>
+                    </section>
+                </template>
                 <template lwc:if={historyError}><p class="slds-text-color_error" role="status">{historyError}</p></template>
                 <template lwc:if={hasRuns}>
                     <template for:each={runs} for:item="run">

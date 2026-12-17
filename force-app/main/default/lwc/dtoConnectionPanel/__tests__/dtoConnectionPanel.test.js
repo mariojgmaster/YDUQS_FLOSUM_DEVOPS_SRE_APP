@@ -1,3 +1,4 @@
+import compareExecutions from '@salesforce/apex/DTO_ExecutionController.compareExecutions';
 import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
 import historicalCoveragePage from '@salesforce/apex/DTO_ExecutionController.historicalCoveragePage';
 import captureCoverage from '@salesforce/apex/DTO_ExecutionController.captureCoverage';
@@ -29,6 +30,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.snapshotManagement',()=>({de
 jest.mock('@salesforce/apex/DTO_ExecutionController.captureCoverage',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.historicalCoveragePage',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.saveRetention',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.compareExecutions',()=>({default:jest.fn()}),{virtual:true});
 const flush=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
 function mount(){const e=createElement('c-dto-connection-panel',{is:Component});e.recordId='branch1';document.body.appendChild(e);return e;}
 function button(e,label){return [...e.shadowRoot.querySelectorAll('lightning-button')].find(b=>b.label===label);}
@@ -125,5 +127,19 @@ describe('DTO connectivity and runner',()=>{
   expect(saveRetention).toHaveBeenCalledWith({branchId:'branch1',executionId:'r1',days:90});
   expect(e.shadowRoot.textContent).toContain('Prazo de revisão atingido');
   expect(startTest).not.toHaveBeenCalled();expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('compares explicitly selected phases without remote tests',async()=>{
+  regressionAvailable.mockResolvedValue(true);
+  listExecutions.mockResolvedValue([{Id:'pre',Name:'DTO-001',ExecutionPhase__c:'Pre-Deployment',State__c:'Passed',TestLevel__c:'RunLocalTests'},{Id:'post',Name:'DTO-002',ExecutionPhase__c:'Post-Deployment',State__c:'Failed',TestLevel__c:'RunLocalTests'}]);
+  compareExecutions.mockResolvedValue({pre:{name:'DTO-001',state:'Passed',completed:32,failed:0},post:{name:'DTO-002',state:'Failed',completed:33,failed:2},methodsDelta:1,failuresDelta:2});
+  const e=mount();await flush();button(e,'Comparar Pre × Post').click();await flush();
+  const combos=[...e.shadowRoot.querySelectorAll('lightning-combobox')];
+  combos.find(c=>c.label==='Pre-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'pre'}}));
+  combos.find(c=>c.label==='Post-Deployment').dispatchEvent(new CustomEvent('change',{detail:{value:'post'}}));await flush();
+  expect(compareExecutions).not.toHaveBeenCalled();
+  button(e,'Comparar execuções').click();await flush();
+  expect(compareExecutions).toHaveBeenCalledWith({branchId:'branch1',preId:'pre',postId:'post'});
+  expect(e.shadowRoot.textContent).toContain('Métodos com falha');expect(e.shadowRoot.textContent).toContain('+2');
+  expect(startExecution).not.toHaveBeenCalled();expect(startTest).not.toHaveBeenCalled();
  });
 });

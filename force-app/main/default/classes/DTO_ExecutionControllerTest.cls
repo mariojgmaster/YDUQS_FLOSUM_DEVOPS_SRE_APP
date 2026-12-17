@@ -266,4 +266,51 @@ private class DTO_ExecutionControllerTest {
         try{DTO_ExecutionController.coverageForTarget(r,target,null);System.assert(false);}
         catch(AuraHandledException e){System.assert(e.getMessage().contains('alterada'));}
     }
+    @IsTest static void comparesConfirmedSummaryAndRejectsInvalidPairs(){
+        DTO_TestTarget__c target=new DTO_TestTarget__c(Name='Compare fixture',NamedCredential__c='DTO_Test',Enabled__c=true);
+        insert as system target;
+        Datetime now=System.now();
+        DTO_TestExecution__c pre=new DTO_TestExecution__c(Target__c=target.Id,State__c='Passed',
+            TestLevel__c='RunLocalTests',ExecutionPhase__c='Pre-Deployment',RemoteJobId__c='707000000000001',
+            OrgIdSnapshot__c='00D000000000001',MethodsCompleted__c=32,MethodsEnqueued__c=32,
+            MethodsFailed__c=0,CompletedAt__c=now.addHours(-2));
+        DTO_TestExecution__c post=new DTO_TestExecution__c(Target__c=target.Id,State__c='Failed',
+            TestLevel__c='RunLocalTests',ExecutionPhase__c='Post-Deployment',RemoteJobId__c='707000000000002',
+            OrgIdSnapshot__c='00D000000000001',MethodsCompleted__c=33,MethodsEnqueued__c=33,
+            MethodsFailed__c=2,CompletedAt__c=now.addMinutes(-1));
+        insert as system new List<DTO_TestExecution__c>{pre,post};
+        Test.setCreatedDate(pre.Id,now.addHours(-3));
+        Test.setCreatedDate(post.Id,now.addHours(-1));
+        Set<Id> ids=new Set<Id>{pre.Id,post.Id};
+        Map<Id,DTO_TestExecution__c> records=new Map<Id,DTO_TestExecution__c>([
+            SELECT Id,Name,Target__c,State__c,TestLevel__c,ExecutionPhase__c,RemoteJobId__c,
+                OrgIdSnapshot__c,ClassName__c,MethodsCompleted__c,MethodsEnqueued__c,MethodsFailed__c,
+                CompletedAt__c,CreatedDate,CollectCoverage__c,SnapshotManifest__c
+            FROM DTO_TestExecution__c WHERE Id IN :ids WITH SYSTEM_MODE]);
+        pre=records.get(pre.Id);post=records.get(post.Id);
+        DTO_ExecutionController.validatePair(pre,post);
+        Map<String,Object> result=DTO_ExecutionController.summarizePair(pre,post);
+        System.assertEquals(1,result.get('methodsDelta'));
+        System.assertEquals(2,result.get('failuresDelta'));
+        System.assertEquals(false,result.get('sameMethodCount'));
+        System.assertEquals('NotArchived',((Map<String,Object>)result.get('pre')).get('archiveState'));
+        post.ExecutionPhase__c='Standalone';
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('fases'));}
+        post.ExecutionPhase__c='Post-Deployment';post.State__c='Aborted';
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('concluídos'));}
+        post.State__c='Failed';post.OrgIdSnapshot__c='00D000000000002';
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Org ID'));}
+        post.OrgIdSnapshot__c=pre.OrgIdSnapshot__c;post.TestLevel__c='RunSpecifiedTests';
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('escopos'));}
+        post.TestLevel__c='RunLocalTests';post.CompletedAt__c=now.addHours(-2);
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('antes'));}
+        post.CompletedAt__c=now;post.MethodsEnqueued__c=34;
+        try{DTO_ExecutionController.validatePair(pre,post);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Contagens'));}
+    }
+    @IsTest static void comparisonRequiresAccessibleBranch(){
+        System.runAs(operator()){
+            try{DTO_ExecutionController.compareExecutions(null,null,null);System.assert(false);}
+            catch(AuraHandledException e){System.assert(e.getMessage().contains('Branch'));}
+        }
+    }
 }
