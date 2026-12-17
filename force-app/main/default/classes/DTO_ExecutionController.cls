@@ -136,7 +136,8 @@ public with sharing class DTO_ExecutionController {
             FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
             AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
         ];
-        if (!new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'}.contains(run.State__c)) {
+        Set<String> terminalStates=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
+        if (!terminalStates.contains(run.State__c)) {
             throw error('Detalhes disponíveis apenas após a conclusão remota.');
         }
         DTO_TestTarget__c target=loadTarget(run.Target__c);
