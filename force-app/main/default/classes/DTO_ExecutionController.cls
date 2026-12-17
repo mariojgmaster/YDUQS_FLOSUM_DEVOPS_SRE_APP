@@ -153,7 +153,7 @@ public with sharing class DTO_ExecutionController {
         DTO_TestExecution__c run = [
             SELECT Id, OwnerId, Branch__c, Target__c, State__c, RemoteJobId__c, RunResultId__c,
                 CredentialSnapshot__c, OrgIdSnapshot__c, MethodsCompleted__c, SnapshotManifest__c,
-                CoverageManifest__c, RetentionDays__c, CompletedAt__c, CreatedDate, CollectCoverage__c
+                CoverageManifest__c, RetentionDays__c, CompletedAt__c, CreatedDate, CollectCoverage__c, Name, TestLevel__c, ExecutionPhase__c, ClassName__c, MethodsEnqueued__c, MethodsFailed__c
             FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId
             AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
         ];
@@ -319,5 +319,72 @@ public with sharing class DTO_ExecutionController {
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
         try{return DTO_CoverageArchive.setRetention(run.Id,days);}
         catch(Exception e){throw error('Não foi possível salvar a política de revisão de retenção.');}
+    }
+
+    @AuraEnabled
+    public static Map<String,Object> compareExecutions(Id branchId,Id preId,Id postId){
+        authorize();
+        verifyBranch(branchId);
+        if(!canReadRegression())throw error('Atribua DTO Test Admin para comparar execuções.');
+        if(preId==null||postId==null||preId==postId)throw error('Selecione duas execuções distintas.');
+        // Verify user-mode access to all displayed summary fields, before reading internal identity snapshots.
+        Id actor=UserInfo.getUserId();
+        Set<Id> selectedIds=new Set<Id>{preId,postId};
+        List<DTO_TestExecution__c> visible=[
+            SELECT Id,Name,Target__c,State__c,ClassName__c,TestLevel__c,ExecutionPhase__c,
+                MethodsCompleted__c,MethodsEnqueued__c,MethodsFailed__c,CompletedAt__c,CreatedDate,CollectCoverage__c
+            FROM DTO_TestExecution__c WHERE Id IN :selectedIds AND Branch__c=:branchId AND OwnerId=:actor WITH USER_MODE
+        ];
+        if(visible.size()!=2)throw error('Execuções indisponíveis.');
+        DTO_TestExecution__c pre=getDetailRun(branchId,preId),post=getDetailRun(branchId,postId);
+        validatePair(pre,post);
+        return summarizePair(pre,post);
+    }
+    @TestVisible private static void validatePair(DTO_TestExecution__c pre,DTO_TestExecution__c post){
+        if(pre.ExecutionPhase__c!='Pre-Deployment'||post.ExecutionPhase__c!='Post-Deployment')
+            throw error('Selecione as fases Pre-Deployment e Post-Deployment.');
+        Set<String> finished=new Set<String>{'Passed','Failed'};
+        if(!finished.contains(pre.State__c)||!finished.contains(post.State__c)||
+            !safeRemoteId(pre.RemoteJobId__c)||!safeRemoteId(post.RemoteJobId__c)||
+            pre.RemoteJobId__c==post.RemoteJobId__c)
+            throw error('Selecione dois jobs concluídos e distintos.');
+        if(pre.Target__c==null||pre.Target__c!=post.Target__c||String.isBlank(pre.OrgIdSnapshot__c)||
+            pre.OrgIdSnapshot__c!=post.OrgIdSnapshot__c)
+            throw error('As execuções devem pertencer ao mesmo target e Org ID.');
+        if(pre.TestLevel__c!=post.TestLevel__c||
+            (pre.TestLevel__c!='RunLocalTests'&&pre.TestLevel__c!='RunSpecifiedTests')||
+            (pre.TestLevel__c=='RunSpecifiedTests'&&(String.isBlank(pre.ClassName__c)||pre.ClassName__c!=post.ClassName__c)))
+            throw error('Os escopos de teste devem ser equivalentes.');
+        if(pre.CompletedAt__c==null||post.CreatedDate==null||post.CompletedAt__c==null||
+            pre.CompletedAt__c>post.CreatedDate||post.CompletedAt__c<post.CreatedDate)
+            throw error('A execução Pre deve terminar antes da solicitação Post.');
+        for(DTO_TestExecution__c run:new List<DTO_TestExecution__c>{pre,post}){
+            if(run.MethodsCompleted__c==null||run.MethodsEnqueued__c==null||run.MethodsFailed__c==null||
+                run.MethodsCompleted__c<=0||run.MethodsCompleted__c!=run.MethodsEnqueued__c||
+                run.MethodsFailed__c<0||run.MethodsFailed__c>run.MethodsCompleted__c)
+                throw error('Contagens incompletas ou inconsistentes; comparação indisponível.');
+        }
+    }
+    @TestVisible private static Map<String,Object> summarizePair(DTO_TestExecution__c pre,DTO_TestExecution__c post){
+        Map<String,Object> before=compareSummary(pre),after=compareSummary(post);
+        return new Map<String,Object>{'pre'=>before,'post'=>after,
+            'methodsDelta'=>post.MethodsCompleted__c-pre.MethodsCompleted__c,
+            'failuresDelta'=>post.MethodsFailed__c-pre.MethodsFailed__c,
+            'sameMethodCount'=>pre.MethodsCompleted__c==post.MethodsCompleted__c};
+    }
+    private static Map<String,Object> compareSummary(DTO_TestExecution__c run){
+        Map<String,Object> result=new Map<String,Object>{'name'=>run.Name,'state'=>run.State__c,
+            'level'=>run.TestLevel__c,'className'=>run.ClassName__c,'completed'=>run.MethodsCompleted__c,
+            'failed'=>run.MethodsFailed__c,'createdAt'=>run.CreatedDate,'completedAt'=>run.CompletedAt__c,
+            'coverageRequested'=>run.CollectCoverage__c,'archiveState'=>'Unavailable'};
+        try{
+            result.put('archiveState',DTO_ResultArchive.status(run).get('state'));
+            if(DTO_ResultArchive.isComplete(run)){
+                Map<String,Object> page=DTO_ResultArchive.readPage(run,null);
+                result.put('remoteStart',page.get('startTime'));result.put('remoteEnd',page.get('endTime'));
+                result.put('classesCompleted',page.get('classesCompleted'));
+            }
+        }catch(Exception e){result.put('archiveState','Unavailable');}
+        return result;
     }
 }

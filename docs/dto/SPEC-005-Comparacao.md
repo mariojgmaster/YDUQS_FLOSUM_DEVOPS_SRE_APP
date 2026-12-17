@@ -1,0 +1,10 @@
+# DTO — comparação Pre × Post Deployment
+## 0.2.0-alpha.1
+Seleção explícita de duas execuções nas 20 últimas da Branch, fases declaradas Pre e Post. Servidor verifica acesso em USER_MODE e propriedade do operador, mesma Branch, target e Org ID histórico, escopo equivalente (RunLocalTests ou mesma classe especificada), estados Passed/Failed, jobs distintos, ordem temporal e contagens completas. Não usar a conexão remota. Comparar estado, métodos concluídos, falhas, tempo remoto e classes concluídas; os dois últimos dependem da primeira página de snapshot íntegra. Delta Post menos Pre. Não inferir que contagem igual significa mesmos métodos ou que existe deploy entre as execuções. Sem persistência de comparação, novas permissões ou exclusões.
+## Próximo incremento
+Comparação nominal paginada de métodos (novas falhas, corrigidos, adicionados e ausentes), com integridade de todas as páginas e controle de heap para milhares de métodos. Comparação de cobertura agregada capturada em janelas temporais verificáveis, sem confundir ausência com zero, sem atribuir cobertura a um job; separar comparáveis, novos e ausentes. Associação real a Metadata Log/Deployment Flosum e evidências em etapa posterior. Nenhum gate automático de produção.
+## Homologação
+1. Executar RunLocalTests na org de demonstração com fase Pre-Deployment, aguardar conclusão e arquivo. Em seguida executar mesma modalidade com fase Post-Deployment e aguardar. Não é necessário realizar deploy real para este teste de comparação; fases são declarações.
+2. Na Branch clicar Comparar Pre × Post, selecionar ambas as execuções e comparar. Conferir status, métodos, falhas e deltas, tempo remoto e classes se arquivos disponíveis. Nenhum job adicional.
+3. Selecionar pares incompatíveis se existentes (target, escopo ou cronologia diferentes); devem ser rejeitados. Execuções Standalone não aparecem.
+4. Fechar e reabrir a comparação e verificar regressões de conexão, execução, arquivos, cobertura e retenção. Sem novas atribuições.

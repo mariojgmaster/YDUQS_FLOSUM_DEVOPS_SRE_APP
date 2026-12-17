@@ -1,3 +1,4 @@
+import compareExecutions from '@salesforce/apex/DTO_ExecutionController.compareExecutions';
 import saveRetention from '@salesforce/apex/DTO_ExecutionController.saveRetention';
 import historicalCoveragePage from '@salesforce/apex/DTO_ExecutionController.historicalCoveragePage';
 import captureCoverage from '@salesforce/apex/DTO_ExecutionController.captureCoverage';
@@ -17,11 +18,12 @@ import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMon
 export default class DtoConnectionPanel extends LightningElement {
     _recordId;
     @api get recordId(){return this._recordId;}
-    set recordId(value){if(this._recordId!==value){this.closeDetails();this.closeCoverage();}this._recordId=value;if(this.isConnected && value)this.refresh();}
+    set recordId(value){if(this._recordId!==value){this.closeDetails();this.closeCoverage();this.closeComparison();}this._recordId=value;if(this.isConnected && value)this.refresh();}
     options=[];selected='';busy=false;message='';failed=false;className='';
     regression=false;mode='RunSpecifiedTests';phase='Standalone';coverage=false;confirmed=false;
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     phases=[{label:'Standalone — diagnóstico',value:'Standalone'},{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'}];
+    comparisonOpen=false;comparisonBusy=false;comparisonError='';comparisonResult;preId='';postId='';comparisonGeneration=0;
     snapshotInfo;managementBusy=false;managementError='';retentionDays='0';managementGeneration=0;coverageRunId;
     retentionOptions=[{label:'Indefinida',value:'0'},{label:'90 dias',value:'90'},{label:'180 dias',value:'180'},{label:'365 dias',value:'365'},{label:'730 dias',value:'730'}];
     coverageOpen=false;coverageBusy=false;coverageError='';coverageRows=[];coverageNext=null;coverageCursor=null;coverageBack=[];coverageGeneration=0;coverageAt='';
@@ -37,6 +39,38 @@ export default class DtoConnectionPanel extends LightningElement {
     get messageClass(){return this.failed?'slds-text-color_error':'slds-text-color_success';}
     get hasActive(){return this.runs.some(r=>['Requested','Queued','Running'].includes(r.State__c));}
     get hasRuns(){return this.runs.length>0;}
+    comparisonOptions(phase){return this.runs.filter(r=>r.ExecutionPhase__c===phase&&['Passed','Failed'].includes(r.State__c)).map(r=>({label:r.Name+' · '+r.targetName+' · '+r.scope+' · '+r.State__c,value:r.Id}));}
+    get preOptions(){return this.comparisonOptions('Pre-Deployment');}
+    get postOptions(){return this.comparisonOptions('Post-Deployment');}
+    get compareDisabled(){return this.comparisonBusy||!this.preId||!this.postId;}
+    get comparisonAvailable(){return this.regression&&this.hasRuns;}
+    get comparisonRows(){
+        if(!this.comparisonResult)return [];
+        const {pre,post,methodsDelta,failuresDelta}=this.comparisonResult;
+        const duration=(a,b)=>{const x=Date.parse(a),y=Date.parse(b);return Number.isFinite(x)&&Number.isFinite(y)&&y>=x?Math.round((y-x)/1000):null;};
+        const format=n=>n==null?'—':n;
+        const delta=n=>n==null?'—':n>0?'+'+n:String(n);
+        const a=duration(pre.remoteStart,pre.remoteEnd),b=duration(post.remoteStart,post.remoteEnd);
+        return [{key:'state',label:'Resultado',pre:pre.state,post:post.state,delta:'—'},
+            {key:'methods',label:'Métodos concluídos',pre:format(pre.completed),post:format(post.completed),delta:delta(methodsDelta)},
+            {key:'failures',label:'Métodos com falha',pre:format(pre.failed),post:format(post.failed),delta:delta(failuresDelta)},
+            {key:'duration',label:'Tempo remoto (s)',pre:format(a),post:format(b),delta:delta(a==null||b==null?null:b-a)},
+            {key:'classes',label:'Classes concluídas',pre:format(pre.classesCompleted),post:format(post.classesCompleted),delta:delta(pre.classesCompleted==null||post.classesCompleted==null?null:Number(post.classesCompleted)-Number(pre.classesCompleted))}];
+    }
+    get comparisonPreName(){return this.comparisonResult?.pre?.name;}
+    get comparisonPostName(){return this.comparisonResult?.post?.name;}
+    openComparison(){this.closeComparison();this.comparisonOpen=true;}
+    closeComparison(){this.comparisonGeneration++;this.comparisonOpen=false;this.comparisonBusy=false;this.comparisonError='';this.comparisonResult=undefined;this.preId='';this.postId='';}
+    changePre(event){this.preId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
+    changePost(event){this.postId=event.detail.value;this.comparisonResult=undefined;this.comparisonError='';}
+    async runComparison(){
+        if(this.compareDisabled)return;
+        const generation=++this.comparisonGeneration;this.comparisonBusy=true;this.comparisonError='';this.comparisonResult=undefined;
+        try{const result=await compareExecutions({branchId:this.recordId,preId:this.preId,postId:this.postId});
+            if(generation===this.comparisonGeneration)this.comparisonResult=result;
+        }catch(e){if(generation===this.comparisonGeneration)this.comparisonError=e?.body?.message||'Não foi possível comparar as execuções.';}
+        finally{if(generation===this.comparisonGeneration)this.comparisonBusy=false;}
+    }
     async load(){
         this.busy=true;
         try{const rows=await listTargets();this.options=rows.map(row=>({label:row.Name,value:row.Id}));
