@@ -11,7 +11,11 @@ import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMon
 
 const PENDING=new Set(['Requested','Queued','Running','MonitoringPaused','UnknownSubmission']);
 const TERMINAL=new Set(['Passed','Failed','Aborted','CompletedUnverified','OperationalError']);
-const STATE_LABELS={Requested:'Solicitada',Queued:'Na fila',Running:'Em execução',MonitoringPaused:'Monitoramento pausado',UnknownSubmission:'Envio inconclusivo',Passed:'Aprovada',Failed:'Falhas nos testes',Aborted:'Interrompida',CompletedUnverified:'Resultado não confirmado',OperationalError:'Erro operacional'};
+const STATE_LABELS={Requested:'Solicitada',Queued:'Queued',Running:'Running',MonitoringPaused:'Paused',UnknownSubmission:'Inconclusivo',Passed:'Passed',Failed:'Failed',Aborted:'Interrompida',CompletedUnverified:'Inconclusivo',OperationalError:'Erro operacional'};
+const ARCHIVE_ISSUES=new Set(['Incomplete','Paused','Failed','Unavailable']);
+const formatCount=n=>n===null?'—':n.toLocaleString('pt-BR');
+const marker=(state)=>({done:'✓',failed:'×',wait:'○',skip:'–',paused:'!',running:''})[state];
+const makeStep=(key,title,state,description,progress=null)=>({key,title,state,description,markClass:'mark '+state,mark:marker(state),spinning:state==='running',hasProgress:progress!==null,percent:progress??0,progressClass:'progress '+state,progressStyle:'width:'+(progress??0)+'%'});
 const ARCHIVE_LABELS={NotArchived:'Não iniciado',Collecting:'Coletando',Complete:'Manifesto completo',Incomplete:'Incompleto',Paused:'Pausado',Failed:'Falha',Unavailable:'Indisponível'};
 const ACTIVE_POLL=15000;
 const STORAGE_PREFIX='dto.branch.dismissed.v1';
@@ -19,7 +23,7 @@ const safeCount=v=>v!==null&&v!==undefined&&Number.isInteger(Number(v))&&Number(
 
 export default class DtoConnectionPanel extends NavigationMixin(LightningElement) {
     _recordId;connected=false;generation=0;probeGeneration=0;stateGeneration=0;timer;
-    authorized=false;fullOptions=false;expanded=false;loadingTargets=false;options=[];selected='';
+    authorized=false;fullOptions=false;expanded=false;runOpen=false;stepsOpen=false;loadingTargets=false;options=[];selected='';
     phase='Standalone';mode='RunSpecifiedTests';className='';coverage=false;confirmed=false;
     probeState='idle';probeMessage='';submitting=false;loadingState=false;error='';targetError='';run;pendingCount=0;
     preferredId;dismissedId;storageWarning=false;historyHref;detailsHref;uncertainSubmission=false;
@@ -34,7 +38,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     restoreMarker(){try{this.dismissedId=window.localStorage.getItem(this.key());}catch(e){this.storageWarning=true;}}
     persistMarker(){try{window.localStorage.setItem(this.key(),this.dismissedId);}catch(e){this.storageWarning=true;}}
     clearView(){
-        this.stopTimer();this.authorized=false;this.fullOptions=false;this.expanded=false;this.loadingTargets=false;
+        this.stopTimer();this.authorized=false;this.fullOptions=false;this.expanded=false;this.runOpen=false;this.stepsOpen=false;this.loadingTargets=false;
         this.options=[];this.selected='';this.phase='Standalone';this.mode='RunSpecifiedTests';this.className='';this.coverage=false;this.confirmed=false;
         this.probeState='idle';this.probeMessage='';this.submitting=false;this.loadingState=false;this.error='';this.targetError='';
         this.run=undefined;this.preferredId=undefined;this.pendingCount=0;this.historyHref=undefined;this.detailsHref=undefined;
@@ -60,14 +64,17 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     }
     async generateDetailsUrl(g,id){
         this.detailsHref=undefined;
-        if(!id||!TERMINAL.has(this.run?.state)||this.run?.state==='OperationalError')return;
+        if(!id||(!TERMINAL.has(this.run?.state)&&!['MonitoringPaused','UnknownSubmission'].includes(this.run?.state))||this.run?.state==='OperationalError')return;
         try{const href=await this[NavigationMixin.GenerateUrl](this.pageRef(id));if(g===this.generation&&this.run?.id===id)this.detailsHref=href;}catch(e){/* Link remains unavailable. */}
     }
     async toggleExpanded(){
         if(!this.authorized||this.submitting)return;
         this.expanded=!this.expanded;
+        if(this.expanded)this.runOpen=false;
         if(this.expanded&&!this.options.length&&!this.loadingTargets)await this.loadTargets();
     }
+    openLastRun(){if(this.run){this.expanded=false;this.runOpen=true;this.stepsOpen=false;}}
+    toggleSteps(){this.stepsOpen=!this.stepsOpen;}
     async loadTargets(){
         if(!this.authorized||this.loadingTargets)return;
         const g=this.generation,branchId=this.recordId;this.loadingTargets=true;this.targetError='';
@@ -131,7 +138,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
             if(g!==this.generation)return;
             if(!id)throw new Error('missing execution id');
             this.preferredId=id;this.dismissedId=undefined;this.confirmed=false;this.probeState='idle';this.selected='';this.probeMessage='';
-            this.expanded=false;this.run=undefined;this.detailsHref=undefined;
+            this.expanded=false;this.runOpen=true;this.stepsOpen=false;this.run=undefined;this.detailsHref=undefined;
             this.stateGeneration++;this.loadingState=false;this.stopTimer();
             await this.refreshState();
         }catch(e){
@@ -149,12 +156,18 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         try{
             const data=await branchPanelState({branchId,preferredExecutionId});
             if(g!==this.generation||sg!==this.stateGeneration)return;
+            if(this.error==='Não foi possível atualizar a execução.')this.error='';
             const old=this.run?.id;this.pendingCount=Number(data?.pendingCount)||0;
             this.run=data?.run&&data.run.id!==this.dismissedId?data.run:undefined;
-            if(this.run?.id!==old||(!this.detailsHref&&this.isTerminal))this.generateDetailsUrl(g,this.run?.id);
+            if(this.run?.id!==old){
+                this.stepsOpen=false;
+                if(this.run&&(this.isPending||this.collecting||this.run.id===this.preferredId)){this.expanded=false;this.runOpen=true;}
+                else if(!this.run||this.run.id!==this.preferredId)this.runOpen=false;
+            }else if(this.run&&(this.isPending||this.collecting)&&!this.expanded)this.runOpen=true;
+            if(this.run?.id!==old||(!this.detailsHref&&(this.isTerminal||this.canResume||this.run?.state==='UnknownSubmission')))this.generateDetailsUrl(g,this.run?.id);
         }catch(e){
             if(g!==this.generation||sg!==this.stateGeneration)return;
-            this.run=undefined;this.pendingCount=0;this.detailsHref=undefined;
+            // Keep the last confirmed view on transient refresh failures; authorization errors still clear it.
             this.handleError(e,'Não foi possível atualizar a execução.');
         }finally{
             if(g===this.generation&&sg===this.stateGeneration){this.loadingState=false;
@@ -168,10 +181,23 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         this.error='';this.preferredId=undefined;await this.refreshState();
         if(!this.error&&this.authorized)this.uncertainSubmission=false;
     }
-    get hasRun(){return !!this.run;}
+    get showRun(){return !!this.run&&this.runOpen&&!this.expanded;}
+    get showLastRun(){return !!this.run&&!this.runOpen&&!this.expanded&&!this.isPending&&!this.collecting;}
+    get showRunHeader(){return this.showRun;}
+    get dismissDisabled(){return !this.canDismiss;}
+    get showCompact(){return ['Passed','Failed'].includes(this.run?.state)&&this.run?.methodState==='Complete'&&(this.run?.coverageState==='Complete'||this.run?.coverageRequested===false||(this.run?.coverageRequested===undefined&&this.run?.coverageState==='NotArchived'));}
+    get showTimeline(){return !this.showCompact||this.stepsOpen;}
+    get stepsLabel(){return this.stepsOpen?'Recolher etapas da execução':'Ver etapas da execução';}
+    get coverageCaptured(){return this.run?.coverageState==='Complete';}
+    get archiveSummary(){return '✓ Resultados arquivados'+(this.coverageCaptured?' · cobertura capturada':'');}
+    get summaryFailureClass(){return safeCount(this.run?.failed)>0?'value red':safeCount(this.run?.failed)===0?'value green':'value';}
+    get archiveProblem(){return this.isTerminal&&ARCHIVE_ISSUES.has(this.run?.methodState);}
+    get coverageProblem(){return this.isTerminal&&this.run?.coverageRequested!==false&&ARCHIVE_ISSUES.has(this.run?.coverageState);}
+    get statusSpinning(){return ['Requested','Queued','Running'].includes(this.run?.state);}
+    get statusMarker(){return this.run?.state==='Passed'?'✓':['Failed','OperationalError','Aborted'].includes(this.run?.state)?'×':'!';}
     get runTitle(){return this.run?.name||'Execução DTO';}
     get stateLabel(){return STATE_LABELS[this.run?.state]||'Estado não confirmado';}
-    get stateClass(){return this.run?.state==='Passed'?'state success':this.run?.state==='Failed'||this.run?.state==='OperationalError'?'state error':PENDING.has(this.run?.state)?'state pending':'state neutral';}
+    get stateClass(){return this.run?.state==='Passed'?'status green':['Failed','OperationalError','Aborted'].includes(this.run?.state)?'status red':this.statusSpinning?'status blue':'status amber';}
     get isPending(){return PENDING.has(this.run?.state);}
     get isTerminal(){return TERMINAL.has(this.run?.state);}
     get collecting(){return this.run?.methodState==='Collecting'||this.run?.coverageState==='Collecting';}
@@ -184,22 +210,35 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     }
     get progressPercent(){return this.progressKnown?Math.floor(Number(this.run.completed)*100/Number(this.run.enqueued)):0;}
     get progressText(){const done=safeCount(this.run?.completed),total=safeCount(this.run?.enqueued);
-        return this.progressKnown?done+' / '+total+' métodos':done===null?'Total não confirmado':done+' métodos concluídos · total não confirmado';}
-    get completedText(){return safeCount(this.run?.completed)??'—';}
-    get failedText(){return safeCount(this.run?.failed)??'—';}
+        return this.progressKnown?formatCount(done)+' / '+formatCount(total)+' métodos · '+this.progressPercent+'%':done===null?'Contagem prevista indisponível':formatCount(done)+' métodos concluídos · total não confirmado';}
+    get completedText(){return formatCount(safeCount(this.run?.completed));}
+    get failedText(){return formatCount(safeCount(this.run?.failed));}
     get targetText(){return this.run?.targetName||'Target indisponível';}
     get phaseText(){return this.run?.phase||'Fase não informada';}
-    get scopeText(){return this.run?.testLevel==='RunLocalTests'?'Todos os testes locais':this.run?.className||'Escopo não informado';}
+    get scopeText(){return this.run?.testLevel==='RunLocalTests'?'RunLocalTests':this.run?.className||'Escopo não informado';}
     get methodLabel(){return ARCHIVE_LABELS[this.run?.methodState]||'Indisponível';}
     get coverageLabel(){if(this.run?.coverageRequested===false&&this.run?.coverageState==='NotArchived')return 'Não solicitada';
         if(this.run?.coverageRequested===true&&this.run?.coverageState==='NotArchived')return 'Aguardando captura';
         return ARCHIVE_LABELS[this.run?.coverageState]||'Indisponível';}
+    get timelineSteps(){
+        const r=this.run||{},state=r.state,known=this.progressKnown;
+        const queued=['Requested','Queued'].includes(state),paused=['MonitoringPaused','UnknownSubmission','CompletedUnverified'].includes(state);
+        const apexMark=queued?'wait':state==='Running'?'running':paused?'paused':state==='Passed'?'done':['Failed','Aborted','OperationalError'].includes(state)?'failed':'wait';
+        let apexText=queued?'Aguardando capacidade do target':state==='UnknownSubmission'?'Envio sem confirmação — não repetir':state==='CompletedUnverified'?'Resultado remoto não confirmado':state==='MonitoringPaused'?'Último progresso confirmado: '+this.progressText+' · monitoramento pausado':this.progressText;
+        if(['Passed','Failed'].includes(state)&&safeCount(r.failed)!==null)apexText+=' · '+this.failedText+' falhas';
+        if(['Aborted','OperationalError'].includes(state))apexText=this.stateLabel+' · '+this.progressText;
+        const archiveMark=(s)=>s==='Complete'?'done':s==='Collecting'?'running':s==='Paused'?'paused':ARCHIVE_ISSUES.has(s)&&this.isTerminal?'failed':'wait';
+        const methodMark=archiveMark(r.methodState),covMark=r.coverageRequested===false&&r.coverageState==='NotArchived'?'skip':archiveMark(r.coverageState);
+        const methodText=methodMark==='done'?'Manifesto completo · resultados arquivados':methodMark==='running'?'Gravando páginas de resultados…':methodMark==='wait'?(this.isTerminal?'Aguardando arquivamento':'Aguardando execução'):this.methodLabel+' · consulte os detalhes';
+        const covText=covMark==='skip'?'Não solicitada':covMark==='done'?'Manifesto completo · cobertura capturada':covMark==='running'?'Consultando cobertura agregada…':covMark==='wait'?'Aguardando arquivamento':this.coverageLabel+' · consulte os detalhes';
+        return [makeStep('connection','Conexão com o target','done',this.targetText+' · target da solicitação'),makeStep('request','Solicitação registrada',state==='UnknownSubmission'?'paused':'done',this.runTitle+' · '+this.submissionLabel),makeStep('apex','Execução Apex',apexMark,apexText,known?this.progressPercent:null),makeStep('methods','Arquivamento dos resultados',methodMark,methodText),makeStep('coverage','Captura de Code Coverage',covMark,covText)];
+    }
     get multiplePending(){return this.pendingCount>1;}
     get pendingText(){return this.pendingCount+' execuções pendentes nesta Branch.';}
     get detailLinkAvailable(){return !!this.detailsHref;}
     dismiss(){
         if(!this.canDismiss)return;
-        this.dismissedId=this.run.id;this.persistMarker();this.run=undefined;this.preferredId=undefined;this.detailsHref=undefined;
+        this.dismissedId=this.run.id;this.persistMarker();this.runOpen=false;this.stepsOpen=false;this.run=undefined;this.preferredId=undefined;this.detailsHref=undefined;
         if(!this.pendingCount)this.stopTimer();
     }
     async resume(){

@@ -1,64 +1,67 @@
 <template>
     <template lwc:if={authorized}>
-        <article class="slds-card dto-card" aria-label="DevOps Test Orchestrator">
-            <header class="slds-card__header slds-grid slds-grid_vertical-align-center slds-wrap header">
-                <div class="slds-media slds-media_center slds-has-flexi-truncate">
-                    <div class="slds-media__figure"><lightning-icon icon-name="utility:connected_apps" alternative-text="" size="small"></lightning-icon></div>
-                    <div class="slds-media__body"><h2 class="slds-card__header-title"><span>DevOps Test Orchestrator</span></h2></div>
+        <article class="dto-card" aria-label="DevOps Test Orchestrator">
+            <header class="head">
+                <div class="titlegroup"><lightning-icon icon-name="utility:lightning" alternative-text="" size="small"></lightning-icon><h2>DevOps Test Orchestrator</h2></div>
+                <div class="actions">
+                    <template lwc:if={showRunHeader}><lightning-button label="Dispensar" onclick={dismiss} disabled={dismissDisabled}></lightning-button></template>
+                    <template lwc:else>
+                        <template lwc:if={showLastRun}><lightning-button label="Última execução" variant="base" onclick={openLastRun}></lightning-button></template>
+                        <lightning-button label={expandLabel} onclick={toggleExpanded} disabled={submitting} aria-expanded={expanded}></lightning-button>
+                    </template>
                 </div>
-                <lightning-button label={expandLabel} icon-name={expandIcon} icon-position="right" variant="brand" onclick={toggleExpanded} disabled={submitting} aria-expanded={expanded}></lightning-button>
             </header>
             <template lwc:if={expanded}>
-                <section class="slds-card__body slds-card__body_inner form" aria-label="Configurar execução Apex">
-                    <div class="form-grid">
-                        <lightning-combobox label="Target" placeholder="Selecione o ambiente" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></lightning-combobox>
-                        <lightning-combobox label="Fase" options={phases} value={phase} onchange={changePhase} disabled={fullDisabled}></lightning-combobox>
-                        <lightning-combobox label="Escopo dos testes" options={modes} value={mode} onchange={changeMode} disabled={fullDisabled}></lightning-combobox>
-                        <template lwc:if={singleMode}><lightning-input type="text" label="Classe Apex de teste" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={controlDisabled} required></lightning-input></template>
-                    </div>
-                    <template lwc:if={loadingTargets}><div class="inline-status" role="status">Carregando targets…</div></template>
-                    <template lwc:if={targetError}><p class="slds-text-color_error slds-var-m-top_x-small" role="alert">{targetError}</p><lightning-button label="Atualizar targets" onclick={loadTargets} disabled={controlDisabled}></lightning-button></template>
-                    <template lwc:if={probeChecking}><div class="connection-line" role="status"><lightning-icon icon-name="utility:refresh" size="xx-small" alternative-text=""></lightning-icon> Verificando conectividade…</div></template>
-                    <template lwc:if={probeReady}><div class="connection-line success" role="status"><lightning-icon icon-name="utility:success" size="xx-small" variant="success" alternative-text=""></lightning-icon>{probeMessage}</div></template>
-                    <template lwc:if={probeProblem}><div class="connection-line error" role="alert"><lightning-icon icon-name="utility:error" size="xx-small" variant="error" alternative-text=""></lightning-icon>{probeMessage}<lightning-button label="Tentar novamente" variant="base" onclick={probe} disabled={submitting}></lightning-button></div></template>
-                    <lightning-input type="checkbox" label="Solicitar Code Coverage" checked={coverage} onchange={changeCoverage} disabled={fullDisabled} class="slds-var-m-top_medium"></lightning-input>
-                    <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><lightning-input type="checkbox" label="Confirmo a execução de todos os testes locais no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={submitting}></lightning-input></div></template>
-                    <template lwc:if={basicOnly}><p class="slds-text-body_small slds-text-color_weak slds-var-m-top_x-small">Fases, cobertura e execução completa requerem a permissão DTO Test Regression.</p></template>
-                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-wrap slds-var-m-top_medium">
+                <section class="section branchform" aria-label="Configurar execução Apex">
+                    <template lwc:if={targetError}><div class="notice error" role="alert">{targetError}<lightning-button label="Atualizar targets" variant="base" onclick={loadTargets} disabled={controlDisabled}></lightning-button></div></template>
+                    <lightning-combobox label="Target" placeholder="Selecione…" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></lightning-combobox>
+                    <template lwc:if={loadingTargets}><p class="muted" role="status">Carregando targets…</p></template>
+                    <template lwc:elseif={probeChecking}><div class="status blue" role="status"><span class="spin" aria-hidden="true"></span>Verificando conexão automaticamente…</div></template>
+                    <template lwc:elseif={probeReady}><div class="status green" role="status"><span class="status-mark" aria-hidden="true">✓</span>Conectado · Identidade confirmada</div></template>
+                    <template lwc:elseif={probeProblem}><div class="notice error" role="alert">{probeMessage}<lightning-button label="Tentar novamente" variant="base" onclick={probe} disabled={submitting}></lightning-button></div></template>
+                    <template lwc:else><p class="muted">Selecione manualmente um target para verificar a conectividade.</p></template>
+                    <lightning-combobox label="Fase da execução" options={phases} value={phase} onchange={changePhase} disabled={fullDisabled}></lightning-combobox>
+                    <lightning-combobox label="Escopo dos testes" options={modes} value={mode} onchange={changeMode} disabled={fullDisabled}></lightning-combobox>
+                    <template lwc:if={singleMode}><lightning-input type="text" label="Classe Apex de teste" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={controlDisabled} required></lightning-input></template>
+                    <lightning-input type="checkbox" label="Coletar Code Coverage" checked={coverage} onchange={changeCoverage} disabled={fullDisabled}></lightning-input>
+                    <template lwc:if={localMode}><div class="notice info">Executa todos os testes locais, exceto managed packages instalados.<lightning-input type="checkbox" label="Confirmo a execução de todos os testes locais no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={submitting}></lightning-input></div></template>
+                    <template lwc:if={basicOnly}><p class="muted">Fases, cobertura e execução completa requerem a permissão DTO Test Regression.</p></template>
+                    <div class="form-actions">
                         <template lwc:if={historyHref}><a href={historyHref} target="_blank" rel="noopener noreferrer">Ver execuções</a></template>
-                        <lightning-button variant="brand" label="Iniciar execução" onclick={submit} disabled={startDisabled}></lightning-button>
+                        <div class="actions"><lightning-button label="Cancelar" onclick={toggleExpanded} disabled={submitting}></lightning-button><lightning-button variant="brand" label="Iniciar execução" onclick={submit} disabled={startDisabled}></lightning-button></div>
                     </div>
                 </section>
             </template>
-            <template lwc:if={submitting}><div class="inline-status" role="status">Registrando solicitação…</div></template>
-            <template lwc:if={error}><div class="slds-card__body_inner slds-text-color_error slds-var-m-vertical_small" role="alert">{error}</div></template>
-            <template lwc:if={uncertainSubmission}><div class="slds-card__body_inner"><lightning-button label="Consultar execução antes de tentar novamente" onclick={reconcile} disabled={loadingState}></lightning-button></div></template>
-            <template lwc:if={hasRun}>
-                <section class="summary slds-card__body slds-card__body_inner" aria-label="Acompanhamento da execução" aria-live="polite">
-                    <div class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center slds-wrap summary-header"><h3 class="slds-text-heading_small">{runTitle}</h3><span class={stateClass}>{stateLabel}</span></div>
-                    <div class="slds-text-color_weak slds-text-body_small metadata">{targetText} · {phaseText} · {scopeText}</div>
-                    <div class="steps" aria-label="Etapas da execução">
-                        <div class="step"><span class="step-label">Solicitação</span><span>{submissionLabel}</span></div>
-                        <div class="step"><span class="step-label">Execução Apex</span><span>{stateLabel}</span></div>
-                        <div class="step"><span class="step-label">Métodos</span><span>{methodLabel}</span></div>
-                        <div class="step"><span class="step-label">Code Coverage</span><span>{coverageLabel}</span></div>
-                    </div>
-                    <template lwc:if={progressKnown}><lightning-progress-bar value={progressPercent} size="large"></lightning-progress-bar></template>
-                    <div class="slds-text-body_small slds-var-m-top_x-small">{progressText}</div>
-                    <div class="results slds-var-m-top_small">
-                        <div><span class="slds-text-title">Concluídos</span><strong>{completedText}</strong></div>
-                        <div><span class="slds-text-title">Falhas</span><strong>{failedText}</strong></div>
-                        <div><span class="slds-text-title">Duração remota</span><span>Indisponível</span></div>
-                    </div>
-                    <template lwc:if={multiplePending}><p class="slds-text-body_small slds-var-m-top_small">{pendingText}</p></template>
-                    <div class="slds-grid slds-grid_vertical-align-center slds-wrap actions">
-                        <template lwc:if={detailLinkAvailable}><a class="slds-button slds-button_neutral" href={detailsHref} target="_blank" rel="noopener noreferrer">Ver detalhes</a></template>
-                        <template lwc:if={historyHref}><a class="slds-button slds-button_neutral" href={historyHref} target="_blank" rel="noopener noreferrer">Ver execuções</a></template>
+            <template lwc:if={submitting}><p class="muted" role="status">Registrando solicitação…</p></template>
+            <template lwc:if={error}><div class="notice error" role="alert">{error}</div></template>
+            <template lwc:if={uncertainSubmission}><lightning-button label="Consultar execução antes de tentar novamente" onclick={reconcile} disabled={loadingState}></lightning-button></template>
+            <template lwc:if={showRun}>
+                <section class="section summary" aria-label="Acompanhamento da execução" aria-live="polite">
+                    <div class="head summary-header"><div><h3>{scopeText}</h3><p class="muted">{targetText} · {phaseText} · {runTitle}</p></div><span class={stateClass}><template lwc:if={statusSpinning}><span class="spin" aria-hidden="true"></span></template><template lwc:else><span class="status-mark" aria-hidden="true">{statusMarker}</span></template>{stateLabel}</span></div>
+                    <template lwc:if={showCompact}>
+                        <div class="kpis">
+                            <div class="kpi"><span class="muted">Métodos</span><strong class="value">{completedText}</strong></div>
+                            <div class="kpi"><span class="muted">Falhas</span><strong class={summaryFailureClass}>{failedText}</strong></div>
+                            <div class="kpi"><span class="muted">Tempo remoto</span><strong class="value unavailable">Indisponível</strong></div>
+                        </div>
+                        <p class="green archive-summary">{archiveSummary}</p>
+                        <button type="button" class="steps-toggle" onclick={toggleSteps} aria-expanded={stepsOpen}>{stepsLabel}</button>
+                    </template>
+                    <template lwc:if={showTimeline}>
+                        <ol class="steps" aria-label="Etapas da execução">
+                            <template for:each={timelineSteps} for:item="step">
+                                <li class="step" key={step.key}><span class={step.markClass} aria-hidden="true"><template lwc:if={step.spinning}><span class="spin"></span></template><template lwc:else>{step.mark}</template></span><div class="copy"><b>{step.title}</b><template lwc:if={step.hasProgress}><div class={step.progressClass} role="progressbar" aria-label="Progresso Apex" aria-valuemin="0" aria-valuemax="100" aria-valuenow={step.percent}><span style={step.progressStyle}></span></div></template><p class="muted">{step.description}</p></div></li>
+                            </template>
+                        </ol>
+                    </template>
+                    <template lwc:if={archiveProblem}><p class="notice error" role="alert">Arquivamento não concluído. Consulte os detalhes da execução.</p></template>
+                    <template lwc:if={coverageProblem}><p class="notice error" role="alert">Captura de cobertura não concluída. Consulte os detalhes da execução.</p></template>
+                    <template lwc:if={multiplePending}><p class="muted">{pendingText}</p></template>
+                    <div class="tail actions">
                         <template lwc:if={canResume}><lightning-button label="Retomar monitoramento" onclick={resume}></lightning-button></template>
-                        <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar execução" title="Atualizar execução" onclick={refreshState} disabled={loadingState}></lightning-button-icon>
-                        <template lwc:if={canDismiss}><lightning-button label="Dispensar" variant="base" onclick={dismiss}></lightning-button></template>
+                        <template lwc:if={detailLinkAvailable}><a href={detailsHref} target="_blank" rel="noopener noreferrer">Ver detalhes da execução ↗</a></template>
                     </div>
-                    <template lwc:if={storageWarning}><p class="slds-text-body_small slds-text-color_weak">Preferência de dispensa disponível apenas nesta sessão.</p></template>
+                    <template lwc:if={storageWarning}><p class="muted">Preferência de dispensa disponível apenas nesta sessão.</p></template>
                 </section>
             </template>
         </article>

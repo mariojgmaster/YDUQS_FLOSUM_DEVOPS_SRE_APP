@@ -46,7 +46,7 @@ describe('I2 Branch launch and persisted progress',()=>{
   startExecution.mockResolvedValue('run1');branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',completed:1},pendingCount:1});
   button(e,'Iniciar execução').click();await flush();
   expect(startExecution).toHaveBeenCalledTimes(1);expect(startExecution).toHaveBeenCalledWith({branchId:'branch1',targetId:'target2',testLevel:'RunSpecifiedTests',phase:'Standalone',className:'SampleTest',collectCoverage:false,confirmed:false});
-  expect(branchPanelState).toHaveBeenLastCalledWith({branchId:'branch1',preferredExecutionId:'run1'});expect(button(e,'Dispensar')).toBeUndefined();expect(e.shadowRoot.textContent).toContain('Em execução');
+  expect(branchPanelState).toHaveBeenLastCalledWith({branchId:'branch1',preferredExecutionId:'run1'});expect(button(e,'Dispensar').disabled).toBe(true);expect(e.shadowRoot.textContent).toContain('Running');expect(e.shadowRoot.querySelectorAll('.step')).toHaveLength(5);expect(e.shadowRoot.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')).toBe('25');
  });
  it('blocks production/unavailable target and requires RunLocalTests confirmation',async()=>{
   branchProbe.mockResolvedValueOnce({executable:false}).mockResolvedValueOnce({executable:true});
@@ -54,16 +54,24 @@ describe('I2 Branch launch and persisted progress',()=>{
   expect(button(e,'Iniciar execução').disabled).toBe(true);combo(e,'Target','target2');await flush();combo(e,'Escopo dos testes','RunLocalTests');await flush();
   expect(button(e,'Iniciar execução').disabled).toBe(true);input(e,'Confirmo a execução de todos os testes locais no target selecionado','',true);await flush();expect(button(e,'Iniciar execução').disabled).toBe(false);
  });
- it('recovers completion on load, preserves manifest status and persists dismissal without DML',async()=>{
+ it('opens historical completion only on request, shows compact results and persists dismissal without DML',async()=>{
   branchPanelState.mockResolvedValue({run:doneRun,pendingCount:0});
-  const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Aprovada');expect(e.shadowRoot.textContent).toContain('Manifesto completo');
+  const e=mount();await flush();expect(e.shadowRoot.querySelector('.summary')).toBeNull();expect(button(e,'Executar testes')).toBeDefined();button(e,'Última execução').click();await flush();expect(e.shadowRoot.textContent).toContain('Passed');expect(e.shadowRoot.textContent).toContain('Resultados arquivados');expect(e.shadowRoot.querySelector('.steps')).toBeNull();e.shadowRoot.querySelector('.steps-toggle').click();await flush();expect(e.shadowRoot.querySelectorAll('.step')).toHaveLength(5);expect(e.shadowRoot.textContent).toContain('Manifesto completo');
   expect(button(e,'Dispensar')).toBeDefined();button(e,'Dispensar').click();await flush();
   expect(e.shadowRoot.textContent).not.toContain('DTO-1');expect(startExecution).not.toHaveBeenCalled();
   document.body.removeChild(e);const next=mount();await flush();expect(next.shadowRoot.textContent).not.toContain('DTO-1');expect(button(next,'Executar testes')).toBeDefined();
  });
  it('does not dismiss while archive is collecting and clears state on Branch change',async()=>{
   branchPanelState.mockResolvedValueOnce({run:{...doneRun,methodState:'Collecting'},pendingCount:0}).mockResolvedValueOnce({run:null,pendingCount:0});
-  const e=mount();await flush();expect(button(e,'Dispensar')).toBeUndefined();expect(e.shadowRoot.textContent).toContain('Coletando');
+  const e=mount();await flush();expect(button(e,'Dispensar').disabled).toBe(true);expect(e.shadowRoot.textContent).toContain('Gravando páginas de resultados');
   e.recordId='branch2';await flush();expect(branchCapabilities).toHaveBeenLastCalledWith({branchId:'branch2'});expect(e.shadowRoot.textContent).not.toContain('DTO-1');
+ });
+ it('restores active execution with five vertical steps and honest progress without a total',async()=>{
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',enqueued:null,completed:2,methodState:'NotArchived',coverageRequested:true},pendingCount:1});
+  const e=mount();await flush();expect(e.shadowRoot.querySelectorAll('.step')).toHaveLength(5);expect(e.shadowRoot.querySelector('[role="progressbar"]')).toBeNull();expect(e.shadowRoot.textContent).toContain('total não confirmado');expect(button(e,'Dispensar').disabled).toBe(true);expect(e.shadowRoot.querySelector('.mark.running')).toBeTruthy();
+ });
+ it('preserves a confirmed test outcome separately from failed snapshot capture',async()=>{
+  branchPanelState.mockResolvedValue({run:{...doneRun,methodState:'Failed',coverageRequested:true,coverageState:'NotArchived'},pendingCount:0});
+  const e=mount();await flush();button(e,'Última execução').click();await flush();expect(e.shadowRoot.textContent).toContain('Passed');expect(e.shadowRoot.textContent).toContain('Arquivamento não concluído');expect(e.shadowRoot.querySelector('.mark.failed')).toBeTruthy();expect(e.shadowRoot.querySelector('.kpis')).toBeNull();
  });
 });
