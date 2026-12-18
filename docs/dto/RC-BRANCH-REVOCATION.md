@@ -17,3 +17,6 @@ PLAN [#433](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/issues/
 | stage03NativeShareGrantReadRevoke | FAIL |
 
 O setup e a leitura nativa passaram; a etapa isolada que exige uma Branch nativamente inacessível ao operador B e DTO Admin C na amostra de até 200 não passou. A revogação estrita também não passou. Relatório não inclui assert bruto; não afirmar que toda Branch da org é pública. O gate permanece bloqueado. Próximo requisito externo mínimo: fixture de homologação realmente restrita, com DTO_Operate, acesso inicial à Branch via share revogável e ausência de grants de base que preservem o acesso; ou decisão formal de revisão do requisito se OWD/sharing nativos forem públicos. Não alterar OWD/Profile/PS existentes para forçar um PASS nem habilitar histórico compartilhado antes de integrar e homologar armazenamento/legado/endpoint.
+
+## Encerramento na v1.0.0
+O usuário confirmou Branches abertas e aprovou validar paridade de acesso nativo efetivo e revogação DTO, sem alteração de sharing. O histórico compartilhado e a migração owner-only foram implementados e passaram 97/97 Apex e 74/74 Jest com deploy real. A prova estrita de revogação por share não foi simulada nem declarada aprovada. Consulte [RELEASE-1.0.0.md](RELEASE-1.0.0.md).
