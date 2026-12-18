@@ -51,8 +51,8 @@ private with sharing class DTO_AccessRevocationTest {
         catch(DTO_SnapshotPageStore.SnapshotException ex){pageDenied=true;}
         System.assert(summaryDenied&&listDenied&&pageDenied,'DTO_REVOCATION_SERVICES_DENY');
     }
-    @IsTest(SeeAllData=true)
-    static void stage01ActualBranchSharingRevocationOrNoRestrictedFixture(){
+    private class Fixture { User a; User b; User c; Set<Id> candidates; }
+    private static Fixture setup(){
         Id profile=profileId();
         String nonce=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
         User a=fixture('a',profile,nonce),b=fixture('b',profile,nonce),c=fixture('c',profile,nonce);
@@ -73,9 +73,33 @@ private with sharing class DTO_AccessRevocationTest {
         for(Flosum__Branch__c row:[SELECT Id FROM Flosum__Branch__c WITH SYSTEM_MODE ORDER BY Id ASC LIMIT 100])candidates.add(row.Id);
         for(Flosum__Branch__c row:[SELECT Id FROM Flosum__Branch__c WITH SYSTEM_MODE ORDER BY Id DESC LIMIT 100])candidates.add(row.Id);
         System.assert(!candidates.isEmpty(),'DTO_REVOCATION_NO_BRANCH_FIXTURE');
-        Set<Id> bBefore=nativeVisible(b,candidates),cBefore=nativeVisible(c,candidates);
+        Fixture fixture=new Fixture();fixture.a=a;fixture.b=b;fixture.c=c;fixture.candidates=candidates;return fixture;
+    }
+    private static List<Id> restricted(Fixture fixture){
+        Set<Id> candidates=fixture.candidates;
+        Set<Id> bBefore=nativeVisible(fixture.b,candidates),cBefore=nativeVisible(fixture.c,candidates);
         List<Id> inaccessible=new List<Id>();
         for(Id candidate:candidates)if(!bBefore.contains(candidate)&&!cBefore.contains(candidate))inaccessible.add(candidate);
+        return inaccessible;
+    }
+    @IsTest(SeeAllData=true)
+    static void stage01SyntheticProfileAndBranchRead(){
+        Fixture fixture=setup();
+        System.assert(!fixture.candidates.isEmpty());
+        nativeVisible(fixture.b,fixture.candidates);
+        nativeVisible(fixture.c,fixture.candidates);
+        System.runAs(fixture.b){System.assert(DTO_AccessPolicy.canOperate());}
+    }
+    @IsTest(SeeAllData=true)
+    static void stage02ActualRestrictedBranchFixtureExists(){
+        Fixture fixture=setup();
+        System.assert(!restricted(fixture).isEmpty(),'DTO_REVOCATION_NO_RESTRICTED_BRANCH_FIXTURE');
+    }
+    @IsTest(SeeAllData=true)
+    static void stage03NativeShareGrantReadRevoke(){
+        Fixture fixture=setup();
+        User a=fixture.a,b=fixture.b,c=fixture.c;
+        List<Id> inaccessible=restricted(fixture);
         System.assert(!inaccessible.isEmpty(),'DTO_REVOCATION_NO_RESTRICTED_BRANCH_FIXTURE');
         inaccessible.sort();
         Id branchId=inaccessible[0];Set<Id> scoped=new Set<Id>{branchId};

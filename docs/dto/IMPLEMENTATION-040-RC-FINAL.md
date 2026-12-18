@@ -10,3 +10,11 @@
 - SPEC-009-I1C: comprovar perda efetiva de acesso nativo a Branch em usuário com DTO e acesso inicialmente autorizado. Os perfis disponíveis na DevSreFeat concederam acesso de base; remover somente grant de teste não foi revogação comprovada. Não alterar OWD, perfil, permissões globais ou Files para forçar uma negativa.
 - Em particular, S1 não demonstrou leitura de Files privados cross-owner; persistência interna I1b foi provada isoladamente. Integração de leitura compartilhada operacional e compatibilidade legada precisam ser validadas antes de habilitação. Sem claims de histórico compartilhado com base em mock ou teste de armazenamento isolado.
 - Não liberar tag estável enquanto gates de autorização e divergências sem causa confirmada permanecerem abertos. Não implantar em produção. 
+
+## Evidências obtidas — 17/12/2026 (America/Sao_Paulo)
+- PR #426: merge `b622d7c1f3e7e8bff52d9831c54600e12e39bb7b`; verificações M4 Policy e GitGuardian aprovadas.
+- PLAN #427: [run 50192942286](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50192942286), 72/72 Jest em 15 suítes, 96/96 Apex, zero erros e alertas de cobertura.
+- DEPLOY #428: [run 50193307157](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50193307157), sucesso real confirmado; manifesto fixado ao único bundle alterado. 96/96 Apex e zero erros de componentes/testes/coverage.
+- COMPARE #430: [run 50193743456](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50193743456); artefato sanitizado 17179919481: seis de oito bundles iguais pelo comparador, incluindo dtoRecordLookup. Dois JS (dtoDashboard, dtoOverview) diferem apenas por whitespace segundo comparação diagnóstica; não provar identidade semântica nem raw byte equality, e não sobrescrever por tentativa. Nenhuma divergência não-whitespace reportada.
+- CSV: testes Jest confirmaram MIME application/octet-stream, extensão .csv, BOM e JSON preservado; download no Lightning real não observado neste ciclo (sem sessão Salesforce visível no navegador disponível).
+- Autorização: PLAN #431 rejeitado por uma falha no teste estrito, zero erros de componente. Não houve deploy. Diagnóstico isolado em novo candidato, sem liberar histórico cross-owner.
