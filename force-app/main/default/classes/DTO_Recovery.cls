@@ -3,6 +3,7 @@ public with sharing class DTO_Recovery implements Schedulable {
     private static final Integer LEGACY_GRACE_MINUTES=10;
     private static final Integer MAX_RECOVERIES=3;
     @TestVisible private static Boolean scheduleInTest=false;
+    @TestVisible private static String watchdogFailure;
     private static final Set<String> ACTIVE_JOBS=new Set<String>{'Holding','Queued','Preparing','Processing'};
     private static final Set<String> TERMINAL=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
 
@@ -128,12 +129,13 @@ public with sharing class DTO_Recovery implements Schedulable {
     // integer; a one-shot schedule avoids six permanently reserved jobs per operator.
     public static Boolean ensureWatchdog(){return scheduleNext(null);}
     private static Boolean scheduleNext(Id currentTrigger){
+        watchdogFailure=null;
         if(Test.isRunningTest()&&!scheduleInTest)return true;
         String prefix='DTO_Watchdog_'+UserInfo.getUserId()+'_';
         Set<String> names=new Set<String>{prefix+'A',prefix+'B'};
         try{
             List<CronTrigger> existing=[SELECT Id,CronJobDetail.Name FROM CronTrigger
-                WHERE CronJobDetail.Name IN :names AND State NOT IN ('DELETED','COMPLETE','ERROR')];
+                WHERE CronJobDetail.Name IN :names AND State NOT IN ('DELETED','COMPLETE','ERROR') WITH SYSTEM_MODE];
             String name=prefix+'A';
             for(CronTrigger job:existing){
                 if(job.Id!=currentTrigger)return true;
@@ -142,11 +144,19 @@ public with sharing class DTO_Recovery implements Schedulable {
             Datetime nextFire=System.now().addMinutes(10);
             System.schedule(name,cronFor(nextFire),new DTO_Recovery());
             return true;
-        }catch(Exception e){return false;}
+        }catch(Exception e){
+            // Scheduling can fail for platform capacity, permissions or setup restrictions.
+            // Preserve foreground/manual recovery and persist only a controlled category.
+            watchdogFailure=e instanceof System.AsyncException?'SCHEDULER_REJECTED':
+                e instanceof QueryException?'SCHEDULER_QUERY_UNAVAILABLE':'SCHEDULER_UNAVAILABLE';
+            return false;
+        }
     }
+    public static String watchdogFailureCode(){return watchdogFailure;}
     @TestVisible private static String cronFor(Datetime nextFire){
-        // format() uses the running user's time zone, matching System.schedule.
-        return nextFire.format('s m H d M')+' ? '+nextFire.format('yyyy');
+        // Numeric local-time components avoid locale formatting and match System.schedule.
+        return nextFire.second()+' '+nextFire.minute()+' '+nextFire.hour()+' '+
+            nextFire.day()+' '+nextFire.month()+' ? '+nextFire.year();
     }
     public void execute(SchedulableContext context){
         if(DTO_AccessPolicy.canOperate()&&sweep()){
