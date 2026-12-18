@@ -112,6 +112,38 @@ class UniversalKitV2Tests(unittest.TestCase):
         with self.assertRaises(v2.PolicyError):
             v2.report("retrieve", "branch-monitor-tab-v2", remote)
 
+    def test_lwc_difference_facts_do_not_expose_remote_content_or_paths(self):
+        members = {"LightningComponentBundle": ["dtoDashboard", "dtoOverview"]}
+        left = {"lwc/dtoDashboard/dtoDashboard.html": b"<div>  safe</div>",
+                "lwc/dtoOverview/dtoOverview.js": b"const a=1;"}
+        right = {"lwc/dtoDashboard/dtoDashboard.html": b"<div>safe</div>",
+                 "lwc/dtoOverview/dtoOverview.js": b"const a='private-remote-value';"}
+        facts = v2.lwc_difference_facts(left, right, sorted(left), members)
+        self.assertEqual(facts, [
+            {"member": "LightningComponentBundle:dtoDashboard", "part": "HTML", "kind": "whitespace_only"},
+            {"member": "LightningComponentBundle:dtoOverview", "part": "JS", "kind": "content"}])
+        self.assertNotIn("private-remote-value", json.dumps(facts))
+        self.assertNotIn("lwc/", json.dumps(facts))
+
+    def test_reviewed_dto_final_regression_does_not_expand_metadata_scope(self):
+        info, members = v2.verify_config("dto-040-rc-final-ux")
+        self.assertEqual(members, {"LightningComponentBundle": ["dtoRecordLookup"]})
+        self.assertEqual(len(info["regression_lwc_bundles"]), 15)
+        paths = v2.jest_files("dto-040-rc-final-ux")
+        self.assertEqual(len(paths), 15)
+        self.assertTrue(all("/lwc/dto" in path for path in paths))
+        original = v2.CATALOG
+        try:
+            data = v2.catalog()
+            data["packages"]["dto-040-rc-final-ux"]["regression_lwc_bundles"] = ["../secrets"]
+            path = self.base / "catalog.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            v2.CATALOG = path
+            with self.assertRaises(v2.PolicyError):
+                v2.get_package("dto-040-rc-final-ux")
+        finally:
+            v2.CATALOG = original
+
     def test_zip_path_traversal_and_destructive_changes_denied(self):
         for path in ("unpackaged/../exfiltrate", "unpackaged/destructiveChangesPre.xml"):
             archive = self.base / "bad.zip"

@@ -59,6 +59,13 @@ def get_package(name):
         raise PolicyError("Invalid metadata type")
     if SENSITIVE_TYPES.intersection(types) and info.get("sensitive_change_reviewed") is not True:
         raise PolicyError("Sensitive metadata requires explicit Git-reviewed flag")
+    regression_bundles = info.get("regression_lwc_bundles", [])
+    if (not isinstance(regression_bundles, list) or len(regression_bundles) > 50 or
+            any(not isinstance(b, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,119}", b)
+                for b in regression_bundles) or len(set(regression_bundles)) != len(regression_bundles)):
+        raise PolicyError("Invalid reviewed regression LWC bundles")
+    if regression_bundles and "LightningComponentBundle" not in types:
+        raise PolicyError("Regression LWC bundles require an LWC package")
     tests = info.get("tests", [])
     if not isinstance(tests, list) or len(tests) > 100 or len(tests) != len(set(tests)):
         raise PolicyError("Invalid tests")
@@ -287,9 +294,13 @@ def reviewed_owners(path, members):
 
 
 def jest_files(package):
-    """Require approved tests for every explicit LWC in a v2 package."""
-    _, members = verify_config(package)
-    bundles = members.get("LightningComponentBundle", [])
+    """Run manifest LWC tests and explicitly reviewed regression-only suites.
+
+    Regression-only bundles never change manifest membership or deploy scope.
+    """
+    info, members = verify_config(package)
+    bundles = sorted(set(members.get("LightningComponentBundle", [])) |
+                     set(info.get("regression_lwc_bundles", [])))
     selected = []
     for name in bundles:
         root = ROOT / "force-app/main/default/lwc" / name / "__tests__"
@@ -307,6 +318,32 @@ def jest_files(package):
     if len(selected) > 100:
         raise PolicyError("Too many selected Jest files")
     return selected
+
+def lwc_difference_facts(left, right, differences, members):
+    """Bounded facts for reviewed LWC only, with no paths, source or hashes.
+
+    Ignore no additional differences. Whitespace-only is a diagnostic,
+    not semantic equivalence: a changed report remains changed.
+    """
+    facts = []
+    for path in differences:
+        owners = reviewed_owners(path, members)
+        if len(owners) != 1 or not owners[0].startswith("LightningComponentBundle:"):
+            continue
+        suffix = PurePosixPath(path).suffix
+        part = {".html": "HTML", ".js": "JS", ".css": "CSS",
+                ".xml": "XML", ".svg": "SVG"}.get(suffix, "OTHER")
+        if path not in left:
+            kind = "missing_local"
+        elif path not in right:
+            kind = "missing_remote"
+        else:
+            a, b = normalized(left[path], path), normalized(right[path], path)
+            kind = ("whitespace_only" if re.sub(rb"\s+", b"", a) == re.sub(rb"\s+", b"", b)
+                    else "content")
+        facts.append({"member": owners[0], "part": part, "kind": kind})
+    return sorted(facts, key=lambda row: (row["member"], row["part"], row["kind"]))
+
 
 def report(operation, package, remote, candidate=None):
     _, members = verify_config(package)
@@ -344,7 +381,8 @@ def report(operation, package, remote, candidate=None):
                       differing_files=len(differences), differing_members=sorted(exact),
                       ambiguous_candidates=sorted(ambiguous),
                       unattributed_changed_files=unknown,
-                      attribution_complete=(not ambiguous and unknown == 0))
+                      attribution_complete=(not ambiguous and unknown == 0),
+                      lwc_difference_facts=lwc_difference_facts(left, right, differences, members))
     else:
         raise PolicyError("Unapproved read operation")
     return result
