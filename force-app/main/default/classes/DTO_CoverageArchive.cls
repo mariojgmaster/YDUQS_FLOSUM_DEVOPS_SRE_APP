@@ -121,8 +121,10 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         String title='DTO_'+run.Id+'_coverage_'+(pages(m).size()+1);
         ContentVersion version=new ContentVersion(Title=title,PathOnClient=title+'.json',VersionData=data);
         insert as user version;
-        pages(m).add(new Map<String,Object>{'version'=>String.valueOf(version.Id),'sha256'=>digest(data),
-            'cursor'=>cursor,'next'=>next,'count'=>items.size()});
+        Map<String,Object> ref=new Map<String,Object>{'version'=>String.valueOf(version.Id),'sha256'=>digest(data),
+            'cursor'=>cursor,'next'=>next,'count'=>items.size()};
+        if(run.getPopulatedFieldsAsMap().get('Branch__c')!=null)DTO_SharedArchive.mirror(run,'Coverage',pages(m).size(),ref,data);
+        pages(m).add(ref);
         m.put('count',n(m.get('count'))+items.size());m.put('cursor',next);
         if(m.get('firstCapturedAt')==null)m.put('firstCapturedAt',page.get('capturedAt'));
         m.put('lastCapturedAt',page.get('capturedAt'));
@@ -134,15 +136,29 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         Map<String,Object> m=parseManifest(run.CoverageManifest__c);
         if(state(m)!='Complete')throw new SnapshotException('Captura não concluída.');
         Map<String,Object> ref;
-        for(Object item:pages(m)){
-            Map<String,Object> candidate=(Map<String,Object>)item;
-            if(same((String)candidate.get('cursor'),cursor)){ref=candidate;break;}
+        Integer ordinal=0;
+        for(Object raw:pages(m)){
+            Map<String,Object> item=(Map<String,Object>)raw;
+            if(same((String)item.get('cursor'),cursor)){ref=item;break;}
+            ordinal++;
         }
-        if(ref==null)throw new SnapshotException('Página indisponível.');
-        Id version=Id.valueOf((String)ref.get('version'));Id actor=UserInfo.getUserId();
-        List<ContentVersion> files=[SELECT VersionData FROM ContentVersion WHERE Id=:version AND CreatedById=:actor WITH USER_MODE LIMIT 1];
-        if(files.isEmpty()||digest(files[0].VersionData)!=(String)ref.get('sha256'))throw new SnapshotException('Integridade divergente.');
-        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(files[0].VersionData.toString());
+        if(ref==null)throw new SnapshotException('Página arquivada indisponível.');
+        Blob data;
+        if(DTO_SharedArchive.isShared(ref)){
+            if(!DTO_SharedArchive.ready(m)) {
+                // Until all pages are mirrored, owner-only private Files remain readable.
+                DTO_AccessPolicy.requireExecution(run.Branch__c,run.Id,true);
+            }
+            data=DTO_SharedArchive.read(run,'Coverage',ordinal,ref);
+        }else{
+            if(run.getPopulatedFieldsAsMap().get('Branch__c')!=null)DTO_AccessPolicy.requireExecution(run.Branch__c,run.Id,true);
+            Id version=Id.valueOf((String)ref.get('version'));Id actor=UserInfo.getUserId();
+            List<ContentVersion> files=[SELECT VersionData FROM ContentVersion WHERE Id=:version AND CreatedById=:actor WITH USER_MODE LIMIT 1];
+            if(files.isEmpty()||digest(files[0].VersionData)!=(String)ref.get('sha256'))throw new SnapshotException('Integridade divergente.');
+            data=files[0].VersionData;
+    
+        }
+        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(data.toString());
         List<Object> items=(List<Object>)result.get('items');
         if(items==null||items.size()!=n(ref.get('count'))||!same((String)result.get('nextCursor'),(String)ref.get('next')))
             throw new SnapshotException('Conteúdo inválido.');
@@ -209,19 +225,24 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         if(offset==null||offset<0||offset>=refs.size())throw new SnapshotException('Página inválida.');
         Integer stopIndex=Math.min(offset+4,refs.size());
         Set<Id> ids=new Set<Id>();
-        for(Integer i=offset;i<stopIndex;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
-        if(ids.size()!=stopIndex-offset)throw new SnapshotException('Versões duplicadas.');
+        Set<Id> allVersions=new Set<Id>();
+        for(Integer i=offset;i<stopIndex;i++){
+            Map<String,Object> ref=(Map<String,Object>)refs[i];
+            Id version=Id.valueOf((String)ref.get('version'));
+            allVersions.add(version);
+            if(!DTO_SharedArchive.isShared(ref))ids.add(version);
+        }
+        if(allVersions.size()!=stopIndex-offset)throw new SnapshotException('Versões duplicadas.');
         Id actor=UserInfo.getUserId();
-        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>([
-            SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE
-        ]);
+        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>();
+        if(!ids.isEmpty())sizes=new Map<Id,ContentVersion>([SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE]);
         List<Object> rows=new List<Object>();
         Integer bytesRead=0,nextIndex=offset;
         for(Integer i=offset;i<stopIndex;i++){
             Map<String,Object> ref=(Map<String,Object>)refs[i];
             Id version=Id.valueOf((String)ref.get('version'));
-            if(!sizes.containsKey(version)||sizes.get(version).ContentSize==null)throw new SnapshotException('Arquivo indisponível.');
-            Integer size=sizes.get(version).ContentSize;
+            if(!DTO_SharedArchive.isShared(ref)&&(!sizes.containsKey(version)||sizes.get(version).ContentSize==null))throw new SnapshotException('Arquivo indisponível.');
+            Integer size=DTO_SharedArchive.isShared(ref)?DTO_SharedArchive.size(ref):sizes.get(version).ContentSize;
             if(i>offset&&(bytesRead+size>262144||Limits.getHeapSize()>1000000))break;
             String cursor=(String)ref.get('cursor');
             String previous=i==0?null:(String)((Map<String,Object>)refs[i-1]).get('next');

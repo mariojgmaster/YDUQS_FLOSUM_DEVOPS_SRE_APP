@@ -12,37 +12,10 @@ public with sharing class DTO_DashboardService {
     }
     public static Map<String,Object> readPage(Id branchId,Boolean allBranches,Integer days,Id afterId,Datetime asOf){
         validate(days,afterId,asOf);
-        Datetime reference=asOf==null?System.now():asOf;
-        Datetime fromTime=reference.addDays(-days);
-        Id actor=UserInfo.getUserId();
-        String fields='Id,Name,Branch__c,Target__c,Target__r.Name,State__c,ClassName__c,MethodsEnqueued__c,MethodsCompleted__c,MethodsFailed__c,CreatedDate,CompletedAt__c';
-        if(DTO_TestExecution__c.TestLevel__c.getDescribe().isAccessible())fields+=',TestLevel__c';
-        if(DTO_TestExecution__c.ExecutionPhase__c.getDescribe().isAccessible())fields+=',ExecutionPhase__c';
-        if(DTO_TestExecution__c.CollectCoverage__c.getDescribe().isAccessible())fields+=',CollectCoverage__c';
-        if(DTO_TestExecution__c.CreatedById.getDescribe().isAccessible())fields+=',CreatedById';
-        if(User.SObjectType.getDescribe().isAccessible()&&User.Name.getDescribe().isAccessible()&&DTO_TestExecution__c.CreatedById.getDescribe().isAccessible())fields+=',CreatedBy.Name';
-        String soql='SELECT '+fields+' FROM DTO_TestExecution__c WHERE OwnerId = :actor AND CreatedDate >= :fromTime AND CreatedDate <= :reference';
-        if(allBranches!=true)soql+=' AND Branch__c = :branchId';
-        else soql+=' AND Branch__c != null';
-        if(afterId!=null)soql+=' AND Id > :afterId';
-        soql+=' ORDER BY Id LIMIT 51';
-        List<DTO_TestExecution__c> runs=Database.queryWithBinds(soql,new Map<String,Object>{
-            'actor'=>actor,'fromTime'=>fromTime,'reference'=>reference,'branchId'=>branchId,'afterId'=>afterId},AccessLevel.USER_MODE);
-        Boolean more=runs.size()>PAGE_SIZE;
-        if(more)runs.remove(PAGE_SIZE);
-        Id cursor=more?runs[runs.size()-1].Id:null;
-        Set<Id> branchIds=new Set<Id>();
-        for(DTO_TestExecution__c run:runs)if(run.Branch__c!=null)branchIds.add(run.Branch__c);
-        Map<Id,Flosum__Branch__c> visible=new Map<Id,Flosum__Branch__c>([
-            SELECT Id,Name FROM Flosum__Branch__c WHERE Id IN :branchIds WITH USER_MODE
-        ]);
-        Set<Id> allowedIds=new Set<Id>();
-        for(DTO_TestExecution__c run:runs)if(visible.containsKey(run.Branch__c))allowedIds.add(run.Id);
-        // Internal evidence is read only for the same owner's already-authorized rows.
-        Map<Id,DTO_TestExecution__c> internal=new Map<Id,DTO_TestExecution__c>([
-            SELECT Id,DeploymentEvidence__c FROM DTO_TestExecution__c WHERE Id IN :allowedIds AND OwnerId=:actor WITH SYSTEM_MODE
-        ]);
-        return new Map<String,Object>{'items'=>projectRows(runs,visible,internal),'nextCursor'=>cursor,'asOf'=>reference,'fromTime'=>fromTime,'scanned'=>runs.size()};
+        return DTO_SharedHistory.historyPage(branchId,allBranches,days,afterId,asOf);
+    }
+    public static Map<String,Object> sharedSummary(DTO_TestExecution__c run,String branchName,String evidence){
+        return summarize(run,branchName,evidence);
     }
     @TestVisible private static List<Map<String,Object>> projectRows(List<DTO_TestExecution__c> runs,Map<Id,Flosum__Branch__c> visible,Map<Id,DTO_TestExecution__c> internal){
         List<Map<String,Object>> items=new List<Map<String,Object>>();
@@ -56,6 +29,7 @@ public with sharing class DTO_DashboardService {
         Map<String,Object> populated=run.getPopulatedFieldsAsMap();
         String phase=(String)populated.get('ExecutionPhase__c');
         User requester=(User)populated.get('CreatedBy');
+        DTO_TestTarget__c target=(DTO_TestTarget__c)populated.get('Target__r');
         String deploymentId;
         if(!String.isBlank(evidence)){
             try{
@@ -73,7 +47,7 @@ public with sharing class DTO_DashboardService {
             run.MethodsEnqueued__c!=null&&run.MethodsCompleted__c>0&&run.MethodsCompleted__c==run.MethodsEnqueued__c&&
             run.MethodsFailed__c!=null&&run.MethodsFailed__c>=0&&run.MethodsFailed__c<=run.MethodsCompleted__c;
         return new Map<String,Object>{'id'=>run.Id,'name'=>run.Name,'branchId'=>run.Branch__c,'branchName'=>branchName,
-            'targetId'=>run.Target__c,'targetName'=>run.Target__r==null?null:run.Target__r.Name,'state'=>run.State__c,
+            'targetId'=>run.Target__c,'targetName'=>target==null?null:target.Name,'state'=>run.State__c,
             'phase'=>phase,'scope'=>populated.get('TestLevel__c'),'className'=>run.ClassName__c,
             'createdAt'=>run.CreatedDate,'completedAt'=>run.CompletedAt__c,'elapsedSeconds'=>elapsedSeconds,
             'requesterId'=>populated.get('CreatedById'),'requesterName'=>requester==null?null:requester.Name,

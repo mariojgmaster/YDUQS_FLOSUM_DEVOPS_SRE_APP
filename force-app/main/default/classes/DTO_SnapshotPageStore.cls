@@ -8,6 +8,8 @@ public without sharing class DTO_SnapshotPageStore {
     private static final Integer CHUNK_CHARS = 64000;
     private static final Integer MAX_BYTES = 262144;
     private static final Integer MAX_CHUNKS = 6;
+    private static final Integer ARCHIVE_MAX_BYTES = 2000000;
+    private static final Integer ARCHIVE_MAX_CHUNKS = 42;
     public class SnapshotException extends Exception {}
 
     public static String writePage(Id branchId, Id executionId, String kind,
@@ -19,6 +21,20 @@ public without sharing class DTO_SnapshotPageStore {
                                 Integer pageNumber, String expectedDigest) {
         authorize(branchId, executionId, false);
         return readInternal(executionId, slot(kind,pageNumber), expectedDigest);
+    }
+
+    // Separate namespace preserves the isolated I1b contract. Existing archive pages
+    // can be mirrored without changing their cursor or digest.
+    public static String writeArchivePage(Id branchId,Id executionId,String kind,Integer index,Blob bytes) {
+        authorize(branchId,executionId,true);
+        return storeBounded(executionId,archiveSlot(kind,index),bytes,ARCHIVE_MAX_BYTES,ARCHIVE_MAX_CHUNKS);
+    }
+    public static Blob readArchivePage(Id branchId,Id executionId,String kind,Integer index,String hash) {
+        authorize(branchId,executionId,false);
+        return decodeBounded(executionId,archiveSlot(kind,index),hash,load(executionId,archiveSlot(kind,index)),ARCHIVE_MAX_BYTES,ARCHIVE_MAX_CHUNKS);
+    }
+    private static String archiveSlot(String kind,Integer index) {
+        return 'Archive'+slot(kind,index);
     }
 
     private static void authorize(Id branchId, Id executionId, Boolean writing) {
@@ -46,20 +62,24 @@ public without sharing class DTO_SnapshotPageStore {
     private static List<DTO_SnapshotPage__c> load(Id executionId,String pageSlot) {
         return [SELECT ChunkKey__c,ChunkOrder__c,ChunkCount__c,PageDigest__c,Payload__c
             FROM DTO_SnapshotPage__c WHERE Execution__c=:executionId AND PageSlot__c=:pageSlot
-            WITH SYSTEM_MODE ORDER BY ChunkOrder__c ASC LIMIT 7];
+            WITH SYSTEM_MODE ORDER BY ChunkOrder__c ASC LIMIT 43];
     }
 
     @TestVisible private static String storeInternal(Id executionId,String pageSlot,Blob bytes) {
-        if (bytes == null || bytes.size() == 0 || bytes.size() > MAX_BYTES)
+        return storeBounded(executionId,pageSlot,bytes,MAX_BYTES,MAX_CHUNKS);
+    }
+    private static String storeBounded(Id executionId,String pageSlot,Blob bytes,Integer maxBytes,Integer maxChunks) {
+        if (bytes == null || bytes.size() == 0 || bytes.size() > maxBytes)
             throw new SnapshotException('DTO_PAGE_SIZE');
         String hash = digest(bytes);
         List<DTO_SnapshotPage__c> found = load(executionId,pageSlot);
         if (!found.isEmpty()) {
-            decode(executionId,pageSlot,hash,found);
+            decodeBounded(executionId,pageSlot,hash,found,maxBytes,maxChunks);
             return hash;
         }
         String encoded = EncodingUtil.base64Encode(bytes);
         Integer chunks = (encoded.length()+CHUNK_CHARS-1)/CHUNK_CHARS;
+        if(chunks>maxChunks) throw new SnapshotException('DTO_PAGE_SIZE');
         List<DTO_SnapshotPage__c> records = new List<DTO_SnapshotPage__c>();
         for (Integer i=0;i<chunks;i++) {
             Integer startAt=i*CHUNK_CHARS;
@@ -83,9 +103,13 @@ public without sharing class DTO_SnapshotPageStore {
     }
     private static Blob decode(Id executionId,String pageSlot,String expectedDigest,
                                List<DTO_SnapshotPage__c> rows) {
+        return decodeBounded(executionId,pageSlot,expectedDigest,rows,MAX_BYTES,MAX_CHUNKS);
+    }
+    private static Blob decodeBounded(Id executionId,String pageSlot,String expectedDigest,
+                               List<DTO_SnapshotPage__c> rows,Integer maxBytes,Integer maxChunks) {
         if (expectedDigest == null ||
             !Pattern.compile('^[0-9a-f]{64}$').matcher(expectedDigest).matches() ||
-            rows.isEmpty() || rows.size()>MAX_CHUNKS) {
+            rows.isEmpty() || rows.size()>maxChunks) {
             throw new SnapshotException('DTO_PAGE_UNAVAILABLE');
         }
         List<String> parts = new List<String>();
@@ -105,7 +129,7 @@ public without sharing class DTO_SnapshotPageStore {
         } catch (Exception ex) {
             throw new SnapshotException('DTO_PAGE_UNAVAILABLE');
         }
-        if (bytes.size()==0 || bytes.size()>MAX_BYTES || digest(bytes)!=expectedDigest)
+        if (bytes.size()==0 || bytes.size()>maxBytes || digest(bytes)!=expectedDigest)
             throw new SnapshotException('DTO_PAGE_UNAVAILABLE');
         return bytes;
     }

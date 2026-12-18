@@ -31,7 +31,7 @@ export default class DtoSettings extends LightningElement {
     get hasMissing(){return this.missing>0;}
     get permissionRows(){const c=this.cap;const ok=b=>b===true?'Disponível':b===false?'Não disponível':'Não verificado';return [
         {name:'Executar pela Branch',rm:'Sim',admin:'Sim',effective:ok(c?.operate&&c?.branchRead&&c?.targetRead)},
-        {name:'Consultar execuções próprias em Branches autorizadas',rm:'Sim',admin:'Sim',effective:ok(c?.executionRead&&c?.branchRead)},
+        {name:'Consultar histórico em Branches autorizadas',rm:'Sim',admin:'Sim',effective:ok(c?.executionRead&&c?.branchRead)},
         {name:'Comparar e exportar',rm:'Com grants de regressão',admin:'Sim',effective:ok(c?.comparisonRead&&c?.executionRead&&c?.branchRead)},
         {name:'Consultar / testar targets',rm:'Sim',admin:'Sim',effective:ok(c?.targetRead&&c?.organizationRead)},
         {name:'Criar / editar targets',rm:'Não',admin:'Sim',effective:ok(c?.admin&&c?.organizationRead)},
@@ -52,7 +52,7 @@ export default class DtoSettings extends LightningElement {
         }
         if(alive()){this.items=loaded;this.page=index;this.missing=selected.length-loaded.length;this.inventoryReady=true;}
     }
-    consultInventory(){return this.work(async alive=>{this.inventoryReady=false;this.items=[];this.history=[];this.page=0;this.missing=0;const h=await historyPages(historyEndpoint,this.days,alive,n=>{if(alive())this.progress=n+' registros examinados…';});if(!alive())return;this.history=h.rows.filter(terminal);await this.readPage(0,alive);});}
+    consultInventory(){return this.work(async alive=>{this.inventoryReady=false;this.items=[];this.history=[];this.page=0;this.missing=0;const h=await historyPages(historyEndpoint,this.days,alive,n=>{if(alive())this.progress=n+' registros examinados…';});if(!alive())return;this.history=h.rows.filter(r=>terminal(r)&&r.isOwner!==false);await this.readPage(0,alive);});}
     next(){if(!this.nextDisabled)return this.work(async alive=>{this.inventoryReady=false;this.items=[];await this.readPage(this.page+1,alive);});}
     prev(){if(!this.prevDisabled)return this.work(async alive=>{this.inventoryReady=false;this.items=[];await this.readPage(this.page-1,alive);});}
     beginRetention(e){if(!this.admin||this.busy||this.edit)return;const row=this.items.find(r=>r.id===e.currentTarget.dataset.id);if(!row?.retention)return;this.edit=row;this.retentionDays=String(row.retention.days);}

@@ -7,7 +7,7 @@
             </header>
             <div class="period">
                 <lightning-combobox label="Período do histórico" value={days} options={periods} onchange={changePeriod} disabled={busy}></lightning-combobox>
-                <span class="muted">Execuções próprias em Branches autorizadas.</span>
+                <span class="muted">Histórico de execuções em Branches autorizadas.</span>
             </div>
             <template lwc:if={busy}><div class="notice" role="status"><lightning-icon icon-name="utility:sync" size="x-small"></lightning-icon>{progress}</div></template>
             <template lwc:if={error}><div class="notice error" role="alert"><lightning-icon icon-name="utility:error" size="x-small" variant="error"></lightning-icon>{error}</div></template>

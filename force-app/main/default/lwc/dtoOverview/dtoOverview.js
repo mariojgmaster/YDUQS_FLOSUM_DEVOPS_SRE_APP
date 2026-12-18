@@ -102,7 +102,7 @@ export default class DtoOverview extends NavigationMixin(LightningElement){
     }
     async exportIndicators(){
         if(this.exportDisabled||!(await this.load())||this.exportDisabled)return;
-        const payload={schema:1,source:'DTO',scope:'own-visible-branches',fromTime:this.fromTime,asOf:this.asOf,filters:{branch:this.branch,requester:this.requester,target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,targets:this.targetBreakdown,trend:dailyTrend(this.filtered),notes:'Execuções próprias em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
+        const payload={schema:1,source:'DTO',scope:'authorized-branch-history',fromTime:this.fromTime,asOf:this.asOf,filters:{branch:this.branch,requester:this.requester,target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,targets:this.targetBreakdown,trend:dailyTrend(this.filtered),notes:'Histórico de execuções em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
         this.save('DTO-indicadores.json',JSON.stringify(payload,null,2),'application/json');
     }
     get attention(){return [

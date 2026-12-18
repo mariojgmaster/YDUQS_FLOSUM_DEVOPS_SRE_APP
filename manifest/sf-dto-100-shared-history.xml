@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>DTO_AccessPolicyTest</members>
+        <members>DTO_CoverageArchive</members>
+        <members>DTO_DashboardService</members>
+        <members>DTO_DashboardServiceTest</members>
+        <members>DTO_ExecutionController</members>
+        <members>DTO_ResultArchive</members>
+        <members>DTO_SharedArchive</members>
+        <members>DTO_SharedHistory</members>
+        <members>DTO_SnapshotPageStore</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>dtoAnalysisData</members>
+        <members>dtoAnalysisWorkspace</members>
+        <members>dtoDashboard</members>
+        <members>dtoExecutionWorkspace</members>
+        <members>dtoLegacyWorkspace</members>
+        <members>dtoOverview</members>
+        <members>dtoSettings</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <version>67.0</version>
+</Package>

@@ -8,6 +8,7 @@ import appMethodDetail from '@salesforce/apex/DTO_ExecutionController.appMethodD
 import appCoverageIndex from '@salesforce/apex/DTO_ExecutionController.appCoverageIndex';
 import branchLiveProgress from '@salesforce/apex/DTO_ExecutionController.branchLiveProgress';
 import archiveStatus from '@salesforce/apex/DTO_ExecutionController.archiveStatus';
+import migrateHistoricalArchive from '@salesforce/apex/DTO_ExecutionController.migrateHistoricalArchive';
 import archiveExecution from '@salesforce/apex/DTO_ExecutionController.archiveExecution';
 import snapshotManagement from '@salesforce/apex/DTO_ExecutionController.snapshotManagement';
 import captureCoverage from '@salesforce/apex/DTO_ExecutionController.captureCoverage';
@@ -42,7 +43,7 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     disconnectedCallback(){this.generation++;this.detailGeneration++;clearTimeout(this.timer);}
     get args(){return {branchId:this.branchId,executionId:this.executionId};}
     get terminal(){return TERMINAL.has(this.run?.state);}
-    get canResume(){return this.run?.state==='MonitoringPaused';}
+    get canResume(){return this.run?.isOwner!==false&&this.run?.state==='MonitoringPaused';}
     get isPaused(){return this.canResume||this.run?.state==='UnknownSubmission';}
     get unverified(){return ['CompletedUnverified','UnknownSubmission','OperationalError'].includes(this.run?.state);}
     get runStateClass(){return tag(this.run?.state);}
@@ -54,9 +55,9 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     get coverageStateLabel(){return statusLabel(this.coverageState);}
     get methodComplete(){return this.methodState==='Complete';}
     get coverageComplete(){return this.coverageState==='Complete';}
-    get canArchive(){return this.terminal&&['NotArchived','Collecting','Paused'].includes(this.methodState);}
-    get canCapture(){return this.terminal&&['NotArchived','Collecting','Paused'].includes(this.coverageState);}
-    get canRemote(){return this.terminal&&this.methodState!=='Complete';}
+    get canArchive(){return this.run?.isOwner!==false&&this.terminal&&['NotArchived','Collecting','Paused'].includes(this.methodState);}
+    get canCapture(){return this.run?.isOwner!==false&&this.terminal&&['NotArchived','Collecting','Paused'].includes(this.coverageState);}
+    get canRemote(){return this.run?.isOwner!==false&&this.terminal&&this.methodState!=='Complete';}
     get remoteTime(){return duration(this.run?.remoteDurationMs??this.timing?.remoteDurationMs??this.timing?.elapsedMs);}
     get timingSource(){return this.run?.remoteDurationMs!=null?'Snapshot local · tempo Apex':this.timing?.available?(this.timing.source==='Archive'?'Snapshot local · tempo Apex':'Consulta remota · tempo Apex'):'Tempo remoto indisponível';}
     get localTime(){const begin=Date.parse(this.run?.createdAt),end=Date.parse(this.run?.completedAt);return Number.isFinite(begin)&&Number.isFinite(end)&&end>=begin?duration(end-begin):'Indisponível';}
@@ -92,7 +93,7 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     }
     schedule(){clearTimeout(this.timer);if(this.ready&&ACTIVE.has(this.run?.state)&&this.isConnected)this.timer=setTimeout(()=>this.poll(),10000);}
     async poll(){const g=this.generation;if(!this.ready||this.actionBusy)return this.schedule();try{const r=await appDetailSummary(this.args);if(g!==this.generation)return;if(r?.id!==this.executionId)throw new Error('denied');this.run=r;await this.loadTiming(g);if(g!==this.generation)return;this.activateCurrent();}catch(e){if(g===this.generation){this.ready=false;this.run=undefined;this.error='Execução indisponível. Atualize após verificar o acesso.';}}finally{if(g===this.generation)this.schedule();}}
-    async loadTiming(g){if(this.run?.remoteDurationMs!=null)return;try{const t=await branchLiveProgress(this.args);if(g===this.generation)this.timing=t;}catch(e){if(g===this.generation)this.timing=undefined;}}
+    async loadTiming(g){if(this.run?.isOwner===false||this.run?.remoteDurationMs!=null)return;try{const t=await branchLiveProgress(this.args);if(g===this.generation)this.timing=t;}catch(e){if(g===this.generation)this.timing=undefined;}}
     refresh(){this.reload();}
     back(){const route=this.route||{},state={};for(const field of ['days','target','branch','requester','phase','state','level','search','sort'])if(typeof route['c__'+field]==='string'&&route['c__'+field].length<=255)state['c__'+field]=route['c__'+field];if(!state.c__branch&&route.c__returnBranch)state.c__branch=route.c__returnBranch;
         this[NavigationMixin.Navigate]({type:'standard__app',attributes:{appTarget:'c__DTO_DevOps_Test_Orchestrator',pageRef:{type:'standard__navItemPage',attributes:{apiName:'DTO_Executions'},state}}});}
@@ -175,6 +176,31 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
         {key:'coverage',label:'Cobertura',status:this.coverageStateLabel,pages:text(this.coverageInfo?.pages),count:text(this.coverageInfo?.count),integrity:this.coverageReady?'Verificada':this.coverageError?'Não confirmada':'Verificar em Code Coverage'}];}
     get partialInventory(){return this.coverageInfo?.sizeComplete===false;}
     get retentionDue(){return this.coverageInfo?.retention?.due===true;}
+    get legacyPending(){return Number(this.run?.legacyPending||0)>0;}
+    get canMigrate(){return this.terminal&&this.run?.isOwner===true&&this.legacyPending;}
+    get legacyUnavailable(){return this.legacyPending&&this.run?.isOwner===false;}
+    async migrateHistory(){
+        if(!this.canMigrate||this.actionBusy)return;
+        const g=this.generation;this.actionBusy=true;this.actionError='';this.actionMessage='';
+        try{
+            let previous=Number(this.run.legacyPending);
+            for(let i=0;i<400;i++){
+                const status=await migrateHistoricalArchive(this.args);
+                if(g!==this.generation)return;
+                const remaining=Number(status?.remaining);
+                if(!Number.isInteger(remaining)||remaining<0||remaining>=previous)throw new Error('Migração sem progresso.');
+                this.run={...this.run,legacyPending:remaining};
+                this.actionMessage=remaining?'Disponibilizando histórico. Páginas restantes: '+remaining:'Histórico disponibilizado para usuários autorizados da Branch.';
+                if(status.complete===true&&remaining===0){
+                    this.methodError='';this.coverageError='';this.methodReady=false;this.coverageReady=false;
+                    await this.loadStorage();this.activateCurrent();return;
+                }
+                previous=remaining;
+            }
+            throw new Error('Limite de páginas; retome para concluir.');
+        }catch(e){if(g===this.generation)this.actionError=e?.body?.message||e?.message||'Migração interrompida. Retome para concluir.';}
+        finally{if(g===this.generation)this.actionBusy=false;}
+    }
     async action(e){if(this.actionBusy)return;const type=e.currentTarget.dataset.action;if(type==='archive'&&!this.canArchive||type==='coverage'&&!this.canCapture||type==='resume'&&!this.canResume)return;const g=this.generation;this.actionBusy=true;this.actionError='';this.actionMessage='';
         try{let result;if(type==='archive')result=await archiveExecution(this.args);else if(type==='coverage')result=await captureCoverage(this.args);else if(type==='resume')await resumeMonitoring({executionId:this.executionId});else return;
             if(g!==this.generation)return;if(type==='archive')this.archiveInfo=result;if(type==='coverage')this.coverageInfo=result;this.actionMessage='Solicitação registrada. Atualize para acompanhar.';if(type==='resume')this.reload();else{await this.loadStorage();this.activateCurrent();}}

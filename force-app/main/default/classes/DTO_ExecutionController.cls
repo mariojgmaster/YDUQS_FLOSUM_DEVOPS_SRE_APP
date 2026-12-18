@@ -111,9 +111,10 @@ public with sharing class DTO_ExecutionController {
         String methods='Unavailable', coverage='Unavailable';
         try { methods=panelArchiveState(DTO_ResultArchive.status(internalRow).get('state')); }catch(Exception ignored){}
         try { coverage=panelArchiveState(DTO_CoverageArchive.comparisonInfo(internalRow).get('state')); }catch(Exception ignored){}
+        DTO_TestTarget__c target=(DTO_TestTarget__c)row.getPopulatedFieldsAsMap().get('Target__r');
         Map<String,Object> out=new Map<String,Object>{
             'id'=>row.Id,'name'=>row.Name,'state'=>row.State__c,'className'=>row.ClassName__c,
-            'targetName'=>row.Target__r==null?null:row.Target__r.Name,
+            'targetName'=>target==null?null:target.Name,
             'enqueued'=>row.MethodsEnqueued__c,'completed'=>row.MethodsCompleted__c,'failed'=>row.MethodsFailed__c,
             'createdAt'=>row.CreatedDate,'completedAt'=>row.CompletedAt__c,
             'methodState'=>methods,'coverageState'=>coverage
@@ -279,7 +280,7 @@ public with sharing class DTO_ExecutionController {
     public static List<DTO_TestExecution__c> listExecutions(Id branchId) {
         authorize();
         verifyBranch(branchId);
-        return readHistory(branchId);
+        return DTO_SharedHistory.branchHistory(branchId);
     }
     @TestVisible private static List<DTO_TestExecution__c> readHistory(Id branchId) {
         String columns = 'Id, Name, Target__r.Name, ClassName__c, State__c, RemoteJobId__c, MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c, Message__c, CreatedDate, CompletedAt__c';
@@ -312,18 +313,19 @@ public with sharing class DTO_ExecutionController {
 
     @AuraEnabled
     public static Map<String,Object> executionDetails(Id branchId, Id executionId, String afterId) {
-        DTO_TestExecution__c run = getDetailRun(branchId,executionId);
+        DTO_TestExecution__c run = DTO_SharedHistory.detail(branchId,executionId,true);
         if (DTO_ResultArchive.isComplete(run)) {
             try { return DTO_ResultArchive.readPage(run,afterId); }
             catch (Exception e) { throw error('Snapshot indisponível ou integridade não confirmada.'); }
         }
+        DTO_AccessPolicy.requireExecution(branchId,executionId,true);
         Map<String,Object> result=remoteDetailsForArchive(run,afterId);
         result.put('source','Remote');
         return result;
     }
     @AuraEnabled
     public static Map<String,Object> archiveStatus(Id branchId,Id executionId) {
-        return DTO_ResultArchive.status(getDetailRun(branchId,executionId));
+        return DTO_ResultArchive.status(DTO_SharedHistory.detail(branchId,executionId,true));
     }
     @AuraEnabled
     public static Map<String,Object> archiveExecution(Id branchId,Id executionId) {
@@ -506,8 +508,8 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> snapshotManagement(Id branchId,Id executionId){
-        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
-        try{Map<String,Object> result=DTO_CoverageArchive.management(run);result.put('canManageRetention',DTO_ConnectionController.canAdminister());return result;}
+        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        try{Map<String,Object> result=DTO_CoverageArchive.management(run);result.put('canManageRetention',DTO_ConnectionController.canAdminister()&&run.OwnerId==UserInfo.getUserId());return result;}
         catch(Exception e){throw error('Não foi possível consultar a gestão dos snapshots.');}
     }
     // Bounded inventory for already visible, actor-owned terminal executions; no file IDs or manifest contents.
@@ -552,7 +554,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> historicalCoveragePage(Id branchId,Id executionId,String afterId){
-        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
         try{return DTO_CoverageArchive.readPage(run,afterId);}
         catch(Exception e){throw error('Snapshot de cobertura indisponível ou integridade não confirmada.');}
     }
@@ -585,7 +587,12 @@ public with sharing class DTO_ExecutionController {
     private static List<DTO_TestExecution__c> loadComparisonPair(Id branchId,Id preId,Id postId){
         authorize();
         verifyBranch(branchId);
-        return readComparisonPair(branchId,preId,postId);
+        if(!canReadRegression())throw error('Atribua DTO Test Regression para comparar execuções.');
+        if(preId==null||postId==null||preId==postId)throw error('Selecione duas execuções distintas.');
+        DTO_SharedHistory.requireComparisonFields();
+        DTO_TestExecution__c pre=DTO_SharedHistory.detail(branchId,preId,true),post=DTO_SharedHistory.detail(branchId,postId,true);
+        validatePair(pre,post);
+        return new List<DTO_TestExecution__c>{pre,post};
     }
     @TestVisible private static List<DTO_TestExecution__c> readComparisonPair(Id branchId,Id preId,Id postId){
         if(!canReadRegression())throw error('Atribua DTO Test Admin para comparar execuções.');
@@ -677,6 +684,7 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> associateDeployment(Id branchId,Id preId,Id postId,Id logId){
         List<DTO_TestExecution__c> pair=loadComparisonPair(branchId,preId,postId);
+        DTO_AccessPolicy.requireExecution(branchId,postId,true);
         try{return DTO_DeploymentEvidence.associate(pair[0],pair[1],logId);}
         catch(AuraHandledException e){throw e;}
         catch(Exception e){throw error('Não foi possível confirmar a associação ao deployment.');}
@@ -691,7 +699,7 @@ public with sharing class DTO_ExecutionController {
         catch(AuraHandledException e){throw e;}
         catch(Exception e){throw error('Não foi possível consultar os indicadores. Verifique o acesso aos registros.');}
     }
-    // Global app entry: no Branch context is required, but each row still passes USER_MODE and owner checks.
+    // Global app history: native Branch access; own active runs and shared terminal results.
     @AuraEnabled
     public static Map<String,Object> appHistoryPage(Integer days,Id afterId,Datetime asOf){
         authorize();
@@ -705,29 +713,22 @@ public with sharing class DTO_ExecutionController {
         authorize();
         verifyBranch(branchId);
         if(executionId==null)throw error('Execução indisponível.');
-        Map<String,Object> panel=branchPanelState(branchId,executionId);
-        Map<String,Object> result=(Map<String,Object>)panel.get('run');
-        Id actor=UserInfo.getUserId();
-        try{
-            if(Flosum__Branch__c.Name.getDescribe().isAccessible()){
-                List<Flosum__Branch__c> branches=[SELECT Name FROM Flosum__Branch__c WHERE Id=:branchId WITH USER_MODE LIMIT 1];
-                if(!branches.isEmpty())result.put('branchName',branches[0].Name);
-            }
-            String fields='Id';
-            if(DTO_TestExecution__c.RemoteJobId__c.getDescribe().isAccessible())fields+=',RemoteJobId__c';
-            if(DTO_TestExecution__c.CreatedById.getDescribe().isAccessible()&&User.SObjectType.getDescribe().isAccessible()&&User.Name.getDescribe().isAccessible())fields+=',CreatedBy.Name';
-            List<DTO_TestExecution__c> rows=Database.queryWithBinds('SELECT '+fields+' FROM DTO_TestExecution__c WHERE Id=:executionId AND Branch__c=:branchId AND OwnerId=:actor LIMIT 1',
-                new Map<String,Object>{'executionId'=>executionId,'branchId'=>branchId,'actor'=>actor},AccessLevel.USER_MODE);
-            if(rows.isEmpty())throw error('Execução indisponível.');
-            Map<String,Object> projected=rows[0].getPopulatedFieldsAsMap();
-            result.put('remoteJobId',projected.get('RemoteJobId__c'));
-            User requester=(User)projected.get('CreatedBy');
-            if(requester!=null)result.put('requesterName',requester.Name);
-        }catch(AuraHandledException e){throw e;}
-         catch(Exception e){throw error('Identificação da execução indisponível.');}
+        DTO_TestExecution__c internal=DTO_SharedHistory.detail(branchId,executionId,false);
+        DTO_TestExecution__c row=DTO_SharedHistory.summary(branchId,executionId);
+        Boolean owner=internal.OwnerId==UserInfo.getUserId();
+        Map<String,Object> result=panelProjection(row,internal,canReadRegression());
+        result.put('isOwner',owner);
+        try{result.put('legacyPending',DTO_SharedArchive.pending(internal.SnapshotManifest__c)+DTO_SharedArchive.pending(internal.CoverageManifest__c));}catch(Exception ignored){result.put('legacyPending',0);}
+        if(Flosum__Branch__c.Name.getDescribe().isAccessible()){
+            List<Flosum__Branch__c> branches=[SELECT Name FROM Flosum__Branch__c WHERE Id=:branchId WITH USER_MODE LIMIT 1];
+            if(!branches.isEmpty())result.put('branchName',branches[0].Name);
+        }
+        if(DTO_TestExecution__c.RemoteJobId__c.getDescribe().isAccessible())result.put('remoteJobId',internal.RemoteJobId__c);
+        User requester=(User)row.getPopulatedFieldsAsMap().get('CreatedBy');
+        if(requester!=null)result.put('requesterName',requester.Name);
         if(result.get('methodState')=='Complete'){
             try{
-                DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+                DTO_TestExecution__c run=internal;
                 Map<String,Object> page=DTO_ResultArchive.readPage(run,null);
                 result.put('classesCompleted',page.get('classesCompleted'));
                 result.put('classesEnqueued',page.get('classesEnqueued'));
@@ -740,14 +741,19 @@ public with sharing class DTO_ExecutionController {
         return result;
     }
     @AuraEnabled
+    public static Map<String,Object> migrateHistoricalArchive(Id branchId,Id executionId){
+        try{return DTO_SharedArchive.migrate(branchId,executionId);}
+        catch(Exception e){throw error('Migração indisponível. Apenas o solicitante com acesso à Branch pode disponibilizar arquivos íntegros; tente novamente após verificar acesso e armazenamento.');}
+    }
+    @AuraEnabled
     public static Map<String,Object> appMethodIndex(Id branchId,Id executionId,Integer offset){
-        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
         try{return DTO_ResultArchive.methodIndex(run,offset);}
         catch(Exception e){throw error('Índice de métodos indisponível ou integridade não confirmada.');}
     }
     @AuraEnabled
     public static Map<String,Object> appMethodDetail(Id branchId,Id executionId,String cursor,String resultId){
-        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
         if(String.isBlank(resultId)||resultId.length()>80||(cursor!=null&&cursor.length()>80))throw error('Método indisponível.');
         try{
             Map<String,Object> page=DTO_ResultArchive.readPage(run,cursor);
@@ -765,7 +771,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> appCoverageIndex(Id branchId,Id executionId,Integer offset){
-        DTO_TestExecution__c run=getDetailRun(branchId,executionId);
+        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
         try{return DTO_CoverageArchive.componentIndex(run,offset);}
         catch(Exception e){throw error('Índice de cobertura indisponível ou integridade não confirmada.');}
     }

@@ -45,7 +45,7 @@
                 </template>
                 <template lwc:if={permissions}>
                     <h2>Permissões e capacidades</h2><div class="table-wrap"><table class="slds-table slds-table_bordered slds-table_cell-buffer"><thead><tr><th scope="col">Capacidade</th><th scope="col">RM</th><th scope="col">Admin</th><th scope="col">Seu acesso (pré-requisitos)</th></tr></thead><tbody><template for:each={permissionRows} for:item="r"><tr key={r.name}><th scope="row">{r.name}</th><td>{r.rm}</td><td>{r.admin}</td><td>{r.effective}</td></tr></template></tbody></table></div>
-                    <p class="muted">Toda operação exige revalidação de permissões, registro e contexto no backend. A leitura de execuções de outros solicitantes continua restrita nesta entrega. Nenhuma atribuição de Permission Set é efetuada pelo App.</p>
+                    <p class="muted">Toda operação exige revalidação de permissões, registro e contexto no backend. Histórico concluído compartilhado conforme acesso nativo à Branch; monitoramento e alterações permanecem restritos ao solicitante. Nenhuma atribuição de Permission Set é efetuada pelo App.</p>
                 </template>
                 <template lwc:if={diagnostic}>
                     <div class="section-head"><h2>Diagnóstico de acesso</h2><lightning-button variant="brand" label="Executar diagnóstico" onclick={runDiagnostics} disabled={busy}></lightning-button></div>
