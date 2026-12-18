@@ -126,4 +126,18 @@ private class DTO_CoverageArchiveTest {
         r.CoverageManifest__c=JSON.serialize(m);
         try{DTO_CoverageArchive.componentIndex(r,1);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('Integridade'));}
     }
+    @IsTest static void resumesCoverageWithoutDuplicatingPersistedPage(){
+        DTO_TestExecution__c r=run();Map<String,Object> m=manifest();
+        DTO_CoverageArchive.append(r,m,page('one','one'),null);
+        m.put('state','Paused');m.put('recoveryAttempts',1);
+        r.CoverageManifest__c=JSON.serialize(m);update as system r;
+        Test.startTest();
+        System.assert(DTO_CoverageArchive.recover(r.Id,false));
+        DTO_TestExecution__c saved=reload(r.Id);
+        Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(saved.CoverageManifest__c);
+        System.assertEquals('one',data.get('cursor'));
+        System.assertEquals(1,DTO_CoverageArchive.comparisonInfo(saved).get('count'));
+        System.assertEquals(false,DTO_CoverageArchive.recover(r.Id,false));
+        Test.stopTest();
+    }
 }

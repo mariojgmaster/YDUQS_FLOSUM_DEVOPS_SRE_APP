@@ -99,4 +99,37 @@ private class DTO_ResultArchiveTest {
         m.put('count',2);r.SnapshotManifest__c=JSON.serialize(m);
         try{DTO_ResultArchive.methodIndex(r,0);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('incompleto'));}
     }
+    @IsTest static void resumesPausedArchiveAtExistingCursor(){
+        DTO_TestExecution__c r=run(3);
+        Map<String,Object> m=manifest();
+        DTO_ResultArchive.appendPage(r,m,page(2,null,'cursor1'),null);
+        m.put('state','Paused');m.put('recoveryAttempts',1);
+        r.SnapshotManifest__c=JSON.serialize(m);update as system r;
+        Test.startTest();
+        System.assert(DTO_ResultArchive.recover(r.Id,false));
+        DTO_TestExecution__c resumed=[SELECT Id,SnapshotManifest__c,MethodsCompleted__c FROM DTO_TestExecution__c WHERE Id=:r.Id WITH SYSTEM_MODE];
+        Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(resumed.SnapshotManifest__c);
+        System.assertEquals('cursor1',data.get('cursor'));
+        System.assertEquals(2,DTO_ResultArchive.status(resumed).get('count'));
+        System.assertEquals(1,DTO_ResultArchive.status(resumed).get('pages'));
+        System.assertEquals(false,DTO_ResultArchive.recover(r.Id,false),'Do not duplicate a queueable with an active lease');
+        Test.stopTest();
+    }
+    @IsTest static void acceptsMoreThanThreeThousandMethodsAcrossBoundedPages(){
+        Integer total=3258;DTO_TestExecution__c r=run(total);
+        Map<String,Object> m=manifest();String cursor;
+        // Exercise the real page-persistence path with 66 synthetic pages; no remote org or test data.
+        for(Integer offset=0;offset<total;offset+=50){
+            Integer size=Math.min(50,total-offset);
+            String next=offset+size<total?'cursor'+String.valueOf(offset+size):null;
+            Map<String,Object> batch=page(size,cursor,next);batch.put('remoteMethods',total);
+            List<Map<String,Object>> items=(List<Map<String,Object>>)batch.get('items');
+            for(Integer i=0;i<size;i++)items[i].put('id',i==size-1&&next!=null?next:'method'+String.valueOf(offset+i));
+            DTO_ResultArchive.appendPage(r,m,batch,cursor);cursor=next;
+        }
+        r.SnapshotManifest__c=JSON.serialize(m);
+        System.assertEquals(66,DTO_ResultArchive.status(r).get('pages'));
+        System.assertEquals(total,DTO_ResultArchive.status(r).get('count'));
+        System.assert(DTO_ResultArchive.isComplete(r));
+    }
 }

@@ -100,12 +100,33 @@ public with sharing class DTO_ExecutionController {
         Id runId=row.Id;
         // Only internal manifests for the same owner/Branch already authorized in USER_MODE.
         List<DTO_TestExecution__c> internalRows=[
-            SELECT Id,SnapshotManifest__c,CoverageManifest__c,MethodsCompleted__c
+            SELECT Id,State__c,SnapshotManifest__c,CoverageManifest__c,MethodsCompleted__c,
+                RemoteJobId__c,MonitorJobId__c,MonitorData__c,LastModifiedDate,Message__c,CollectCoverage__c
             FROM DTO_TestExecution__c WHERE Id=:runId AND OwnerId=:actor AND Branch__c=:branchId
             WITH SYSTEM_MODE LIMIT 1
         ];
         if(internalRows.isEmpty())throw error('Execução indisponível.');
-        return new Map<String,Object>{'run'=>panelProjection(row,internalRows[0],full),'pendingCount'=>pendingCount};
+        DTO_TestExecution__c monitorRow=internalRows[0];
+        Map<String,Object> projection=panelProjection(row,monitorRow,full);
+        Map<String,Object> data=DTO_Recovery.control(monitorRow);
+        Boolean stalled=DTO_Recovery.isStalled(monitorRow);
+        Boolean abortRequested=data.get('abortRequested')==true;
+        projection.put('monitorStalled',stalled);
+        projection.put('abortRequested',abortRequested);
+        projection.put('abortExhausted',abortRequested&&DTO_Recovery.number(data,'abortPasses')>=3);
+        projection.put('canAbort',DTO_TestRunner.validRemoteJob(monitorRow.RemoteJobId__c)&&
+            new Set<String>{'Queued','Running','MonitoringPaused'}.contains(monitorRow.State__c)&&!abortRequested);
+        projection.put('message',monitorRow.Message__c);
+        projection.put('remoteErrors',DTO_Recovery.number(data,'remoteErrors'));
+        projection.put('lastErrorCode',data.get('lastErrorCode'));
+        projection.put('lastErrorAt',data.get('lastErrorAt'));
+        projection.put('terminalSamples',DTO_Recovery.number(data,'terminalSamples'));
+        projection.put('classesEnqueued',data.get('classesEnqueued'));
+        projection.put('classesCompleted',data.get('classesCompleted'));
+        projection.put('queueStatusSample',data.get('queueStatusSample'));
+        projection.put('queueDiagnosticUnavailable',data.get('queueDiagnosticUnavailable'));
+        projection.put('watchdogUnavailable',data.get('watchdogUnavailable'));
+        return new Map<String,Object>{'run'=>projection,'pendingCount'=>pendingCount};
     }
     @TestVisible private static Map<String,Object> panelProjection(DTO_TestExecution__c row,DTO_TestExecution__c internalRow,Boolean full) {
         String methods='Unavailable', coverage='Unavailable';
@@ -273,7 +294,12 @@ public with sharing class DTO_ExecutionController {
             if (saved.getErrors()[0].getStatusCode() == StatusCode.DUPLICATE_VALUE) throw error('Já existe execução ativa ou não reconciliada nesta org.');
             throw error('Não foi possível registrar a execução.');
         }
-        System.enqueueJob(new DTO_TestRunner(run.Id));
+        DTO_Recovery.enqueue(run,0);
+        if(!DTO_Recovery.ensureWatchdog()){
+            Map<String,Object> data=DTO_Recovery.control(run);
+            data.put('watchdogUnavailable',true);DTO_Recovery.saveControl(run,data);
+            update as system new DTO_TestExecution__c(Id=run.Id,MonitorData__c=run.MonitorData__c);
+        }
         return run.Id;
     }
     @AuraEnabled
@@ -292,11 +318,13 @@ public with sharing class DTO_ExecutionController {
         authorize();
         Id actor = UserInfo.getUserId();
         List<DTO_TestExecution__c> rows = [
-            SELECT Id, OwnerId, Branch__c, State__c, RemoteJobId__c, PollCount__c, Message__c
+            SELECT Id, OwnerId, Branch__c, State__c, RemoteJobId__c, PollCount__c, Message__c,
+                MonitorJobId__c,MonitorData__c
             FROM DTO_TestExecution__c WHERE Id = :executionId AND OwnerId = :actor WITH SYSTEM_MODE FOR UPDATE
         ];
         if (rows.isEmpty() || rows[0].OwnerId != UserInfo.getUserId() ||
-            rows[0].State__c != 'MonitoringPaused' || String.isBlank(rows[0].RemoteJobId__c)) {
+            rows[0].State__c != 'MonitoringPaused' || !DTO_TestRunner.validRemoteJob(rows[0].RemoteJobId__c)||
+            DTO_Recovery.jobActive(rows[0].MonitorJobId__c)) {
             throw error('Somente o solicitante pode retomar um job conhecido e pausado.');
         }
         DTO_TestExecution__c run = rows[0];
@@ -307,8 +335,53 @@ public with sharing class DTO_ExecutionController {
         run.State__c = 'Running';
         run.PollCount__c = 0;
         run.Message__c = 'Retomada de monitoramento solicitada.';
+        Map<String,Object> data=DTO_Recovery.control(run);
+        data.put('recoveries',0);data.put('consecutiveErrors',0);
+        DTO_Recovery.saveControl(run,data);
         update as system run;
-        System.enqueueJob(new DTO_TestRunner(run.Id), 1);
+        DTO_Recovery.enqueue(run,1);
+        DTO_Recovery.ensureWatchdog();
+    }
+    @AuraEnabled
+    public static Boolean recoverExecution(Id branchId,Id executionId,Boolean manual){
+        authorize();verifyBranch(branchId);DTO_AccessPolicy.requireExecution(branchId,executionId,true);
+        Boolean recovered=DTO_Recovery.recover(executionId,manual==true);
+        DTO_Recovery.ensureWatchdog();
+        return recovered;
+    }
+    @AuraEnabled
+    public static void requestAbort(Id branchId,Id executionId,Boolean confirmed){
+        authorize();verifyBranch(branchId);DTO_AccessPolicy.requireExecution(branchId,executionId,true);
+        if(confirmed!=true)throw error('Confirme o Abort da execução.');
+        Id actor=UserInfo.getUserId();
+        List<DTO_TestExecution__c> rows=[
+            SELECT Id,Branch__c,State__c,RemoteJobId__c,MonitorData__c,MonitorJobId__c,LastModifiedDate,PollCount__c,Message__c
+            FROM DTO_TestExecution__c WHERE Id=:executionId AND OwnerId=:actor AND Branch__c=:branchId
+            WITH SYSTEM_MODE FOR UPDATE
+        ];
+        if(rows.isEmpty())throw error('Execução indisponível.');
+        DTO_TestExecution__c run=rows[0];
+        if(!DTO_TestRunner.validRemoteJob(run.RemoteJobId__c)||
+            !(new Set<String>{'Queued','Running','MonitoringPaused'}).contains(run.State__c))
+            throw error('Somente um job remoto conhecido e ainda monitorado pode receber Abort.');
+        Map<String,Object> data=DTO_Recovery.control(run);
+        if(data.get('abortRequested')==true)return;
+        Boolean needsRecovery=run.State__c=='MonitoringPaused'||DTO_Recovery.isStalled(run);
+        data.put('abortRequested',true);data.put('abortRequestedAt',System.now());
+        DTO_Recovery.saveControl(run,data);
+        run.Message__c='Abort solicitado; aguardando confirmação remota.';
+        update as system run;
+        if(needsRecovery&&!DTO_Recovery.jobActive(run.MonitorJobId__c)){
+            // Legacy untracked jobs remain protected by the regular recovery grace period.
+            if(run.State__c=='MonitoringPaused'){
+                resumeKnownRun(run);
+            }else{
+                // The checked stale record is already locked, so do not re-evaluate LastModifiedDate after DML.
+                run.State__c='Running';run.PollCount__c=0;update as system run;
+                DTO_Recovery.enqueue(run,1);
+            }
+        }
+        DTO_Recovery.ensureWatchdog();
     }
 
     private static DTO_TestExecution__c historyDetail(Id branchId,Id executionId,Boolean completed){
@@ -334,7 +407,9 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> archiveExecution(Id branchId,Id executionId) {
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
-        return DTO_ResultArchive.begin(run.Id);
+        Map<String,Object> result=DTO_ResultArchive.begin(run.Id);
+        if(result.get('state')=='Collecting')DTO_Recovery.ensureWatchdog();
+        return result;
     }
     // Internal entry point, never Aura-exposed. Same owner/branch checks as the UI.
     public static DTO_TestExecution__c getDetailRun(Id branchId,Id executionId) {
@@ -553,8 +628,11 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> captureCoverage(Id branchId,Id executionId){
         DTO_TestExecution__c run=getDetailRun(branchId,executionId);
-        try{return DTO_CoverageArchive.begin(run.Id);}
-        catch(Exception e){throw error('Não foi possível solicitar a captura de cobertura.');}
+        try{
+            Map<String,Object> result=DTO_CoverageArchive.begin(run.Id);
+            if(result.get('state')=='Collecting')DTO_Recovery.ensureWatchdog();
+            return result;
+        }catch(Exception e){throw error('Não foi possível solicitar a captura de cobertura.');}
     }
     @AuraEnabled
     public static Map<String,Object> historicalCoveragePage(Id branchId,Id executionId,String afterId){

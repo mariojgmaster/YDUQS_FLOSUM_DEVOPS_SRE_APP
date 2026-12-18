@@ -50,7 +50,8 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         return new Map<String,Object>{'state'=>state(m),'count'=>n(m.get('count')),'pages'=>pages(m).size(),
             'firstCapturedAt'=>m.get('firstCapturedAt'),'lastCapturedAt'=>m.get('lastCapturedAt'),'message'=>m.get('message')};
     }
-    public static Map<String,Object> begin(Id id){
+    public static Map<String,Object> begin(Id id){return start(id,false);}
+    private static Map<String,Object> start(Id id,Boolean automaticRecovery){
         DTO_TestExecution__c run=owned(id);
         if(!terminal(run.State__c)||String.isBlank(run.RemoteJobId__c))throw new SnapshotException('Execução não concluída.');
         Map<String,Object> m=parseManifest(run.CoverageManifest__c);
@@ -62,7 +63,24 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
             if(!jobs.isEmpty()&&active.contains(jobs[0].Status))return status(m);
         }
         if(!canQueue())return status(m);
+        m.put('recoveryAttempts',automaticRecovery?n(m.get('recoveryAttempts'))+1:0);
         enqueue(run,m);m.put('message','Captura solicitada.');save(run,m);return status(m);
+    }
+    public static Boolean needsRecovery(DTO_TestExecution__c run){
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        return state(m)=='NotArchived'||state(m)=='Collecting'||
+            (state(m)=='Paused'&&n(m.get('recoveryAttempts'))<3);
+    }
+    public static Boolean recover(Id id,Boolean manual){
+        DTO_TestExecution__c run=owned(id);
+        Map<String,Object> m=parseManifest(run.CoverageManifest__c);
+        if(state(m)=='Complete'||state(m)=='Incomplete')return false;
+        if(state(m)=='Collecting'&&DTO_Recovery.jobActive((String)m.get('job')))return false;
+        if(!manual&&n(m.get('recoveryAttempts'))>=3){
+            if(state(m)=='Collecting'){stop(m,'Paused','Recuperação automática esgotada. Retome manualmente.');save(run,m);}
+            return false;
+        }
+        return start(id,!manual).get('state')=='Collecting';
     }
     public static Boolean tryStart(Id id){
         if(!canQueue())return false;
@@ -87,7 +105,10 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
             try{
                 DTO_TestExecution__c current=owned(executionId);
                 Map<String,Object> m=parseManifest(current.CoverageManifest__c);
-                if(owns(m,lease)){stop(m,'Paused','Captura interrompida. Confira o target e retome; nenhum teste será repetido.');save(current,m);}
+                if(owns(m,lease)){
+                    m.put('lastErrorAt',System.now());m.put('lastErrorCode',e instanceof CalloutException?'CALLOUT':'COVERAGE_INTERRUPTED');
+                    stop(m,'Paused','Captura interrompida. Recuperação automática limitada; nenhum teste será repetido.');save(current,m);
+                }
             }catch(Exception ignored){throw new SnapshotException('Não foi possível registrar a pausa.');}
         }
     }
@@ -100,6 +121,7 @@ public with sharing class DTO_CoverageArchive implements Queueable, Database.All
         Savepoint sp=Database.setSavepoint();
         try{
             append(current,m,page,cursor);
+            m.put('recoveryAttempts',0);
             if(state(m)=='Collecting'){
                 if(Test.isRunningTest()||!canQueue())stop(m,'Paused','Captura pausada. Retome para concluir.');
                 else enqueue(current,m);

@@ -5,6 +5,7 @@ private class DTO_TestRunnerTest {
     private class RemoteMock implements HttpCalloutMock {
         String remoteOrg; Boolean sandbox; Integer postCode; String postBody; String summary; String edition = 'Enterprise Edition';
         String expectedLevel = 'RunSpecifiedTests'; Boolean coverage = false; Integer posts = 0;
+        Integer queryCode=200; Integer patches=0; Integer patchCode=204; String queueBody='{"records":[]}';
         RemoteMock(String org, Boolean sb, Integer code, String body, String summary) {
             remoteOrg=org; sandbox=sb; postCode=code; postBody=body; this.summary=summary;
         }
@@ -22,9 +23,18 @@ private class DTO_TestRunnerTest {
                 System.assertEquals('Apex',((List<Object>)body.get('testCategory'))[0]);
                 System.assert(!body.containsKey('maxFailedTests'));
                 res.setStatusCode(postCode); res.setBody(postBody);
+            } else if(req.getMethod()=='PATCH'){
+                patches++;
+                System.assert(req.getEndpoint().endsWith('/tooling/sobjects/ApexTestQueueItem/709000000000001'));
+                System.assertEquals('Aborted',((Map<String,Object>)JSON.deserializeUntyped(req.getBody())).get('Status'));
+                res.setStatusCode(patchCode);res.setBody('');
             } else if(req.getEndpoint().contains('/tooling/query')) {
-                System.assert(req.getEndpoint().contains('ApexTestRunResult'));
-                res.setBody(summary);
+                res.setStatusCode(queryCode);
+                if(req.getEndpoint().contains('ApexTestQueueItem')){
+                    System.assert(req.getEndpoint().contains('ParentJobId'));res.setBody(queueBody);
+                }else{
+                    System.assert(req.getEndpoint().contains('ApexTestRunResult'));res.setBody(summary);
+                }
             } else {
                 res.setBody(JSON.serialize(new Map<String,Object>{'records'=>new List<Object>{
                     new Map<String,Object>{'Id'=>remoteOrg,'IsSandbox'=>sandbox,'OrganizationType'=>edition}}}));
@@ -80,18 +90,20 @@ private class DTO_TestRunnerTest {
     }
     @IsTest static void monitorsAndCompletes() {
         DTO_TestExecution__c run=sample('Queued');
-        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Processing","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Processing","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
         System.assert(DTO_TestRunner.advance(run)); System.assertEquals('Running',run.State__c);
-        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":0}]}');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":0}]}');
         System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('Passed',run.State__c);
         System.assertEquals(null,run.ActiveKey__c);
     }
     @IsTest static void distinguishesFailureAndIncompleteCounts() {
         DTO_TestExecution__c run=sample('Running');
-        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":1}]}');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":1}]}');
         System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Failed',run.State__c);
         run=sample('Running');
-        mock(ORG,true,200,'{}','{"records":[{"Id":"summary","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
+        mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
+        System.assert(DTO_TestRunner.advance(run));System.assertEquals('Running',run.State__c);
+        System.assert(DTO_TestRunner.advance(run));System.assertEquals('Running',run.State__c);
         System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('CompletedUnverified',run.State__c);
     }
     @IsTest static void pausesWithoutReleasingLock() {
@@ -190,5 +202,56 @@ private class DTO_TestRunnerTest {
         System.assertEquals('Passed',saved.State__c);
         System.assertEquals(2,saved.MethodsCompleted__c);
         System.assertEquals('invalid json',saved.SnapshotManifest__c);
+    }
+    @IsTest static void reconcilingRealisticLargeRunNeverInventsPass(){
+        DTO_TestExecution__c run=sample('Running');run.TestLevel__c='RunLocalTests';
+        RemoteMock remote=new RemoteMock(ORG,true,200,'{}',
+            '{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":3258,"MethodsCompleted":3216,"MethodsFailed":0}]}');
+        remote.queueBody='{"records":[{"Id":"709000000000001","Status":"Failed"}]}';
+        Test.setMock(HttpCalloutMock.class,remote);
+        System.assert(DTO_TestRunner.advance(run));System.assertNotEquals(null,run.ActiveKey__c);
+        System.assertEquals(3216,run.MethodsCompleted__c);
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals(false,DTO_TestRunner.advance(run));
+        System.assertEquals('CompletedUnverified',run.State__c);
+        System.assert(run.Message__c.contains('42 métodos'));
+        System.assertEquals(0,remote.posts);
+        System.assertEquals(3,DTO_Recovery.number(DTO_Recovery.control(run),'terminalSamples'));
+        System.assertEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void retriesTransientFailuresAndRefreshesTerminalCounts(){
+        DTO_TestExecution__c run=sample('Running');run.TestLevel__c='RunLocalTests';
+        RemoteMock remote=new RemoteMock(ORG,true,200,'{}',
+            '{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":3258,"MethodsCompleted":3216,"MethodsFailed":0}]}');
+        remote.queryCode=503;Test.setMock(HttpCalloutMock.class,remote);
+        for(Integer i=0;i<3;i++)System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals(4,DTO_TestRunner.pollDelay(run));
+        System.assertEquals(3,DTO_Recovery.number(DTO_Recovery.control(run),'remoteErrors'));
+        System.assertEquals('GET HTTP 503',DTO_Recovery.control(run).get('lastErrorCode'));
+        remote.queryCode=200;
+        System.assert(DTO_TestRunner.advance(run));
+        System.assertEquals(1,DTO_TestRunner.pollDelay(run));
+        remote.summary='{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":3258,"MethodsCompleted":3258,"MethodsFailed":0}]}';
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Passed',run.State__c);
+        System.assertEquals(0,remote.posts);
+    }
+    @IsTest static void abortDoesNotInventTerminalStateAndOnlyTouchesKnownJob(){
+        DTO_TestExecution__c run=sample('Running');
+        DTO_Recovery.saveControl(run,new Map<String,Object>{'abortRequested'=>true});
+        RemoteMock remote=new RemoteMock(ORG,true,200,'{}',
+            '{"records":[{"Id":"05m000000000001","Status":"Processing","MethodsEnqueued":3258,"MethodsCompleted":1000,"MethodsFailed":0}]}');
+        remote.queueBody='{"records":[{"Id":"709000000000001","ParentJobId":"707000000000002","Status":"Queued"}]}';
+        Test.setMock(HttpCalloutMock.class,remote);
+        System.assert(DTO_TestRunner.advance(run));System.assertEquals(0,remote.patches);
+        remote.queueBody='{"records":[{"Id":"709000000000001","ParentJobId":"707000000000001","Status":"Queued"}]}';
+        remote.patchCode=403;
+        System.assert(DTO_TestRunner.advance(run));System.assertEquals(1,remote.patches);
+        System.assertEquals('Running',run.State__c);System.assertNotEquals(null,run.ActiveKey__c);
+        remote.patchCode=204;
+        System.assert(DTO_TestRunner.advance(run));System.assertEquals(2,remote.patches);
+        System.assertEquals('Running',run.State__c);
+        remote.summary='{"records":[{"Id":"05m000000000001","Status":"Aborted","MethodsEnqueued":3258,"MethodsCompleted":1000,"MethodsFailed":0}]}';
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Aborted',run.State__c);
+        System.assertEquals(0,remote.posts);System.assertEquals(null,run.ActiveKey__c);
     }
 }

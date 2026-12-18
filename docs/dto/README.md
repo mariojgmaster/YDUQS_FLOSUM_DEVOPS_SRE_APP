@@ -1,5 +1,8 @@
 # DevOps Test Orchestrator — especificações
-Status: **1.0.0** — fonte validada e implantada na DevSreFeat; publicação GitHub a confirmar.
+Status: **1.0.1 candidata** — implementação de estabilidade; validação e deploy Salesforce pendentes.
+
+- [Estabilidade, recuperação e homologação da 1.0.1](DTO-v1.0.1-RESILIENCE.md)
+- [Instalação/atualização 1.0.1](INSTALL-1.0.1.md)
 
 - [Release e evidências](RELEASE-1.0.0.md)
 - [Changelog](CHANGELOG.md) · [Instalação e atualização](INSTALL-1.0.0.md)

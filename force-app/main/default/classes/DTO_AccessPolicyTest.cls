@@ -305,4 +305,47 @@ private with sharing class DTO_AccessPolicyTest {
             System.assert(denied);
         }
     }
+    @IsTest(SeeAllData=true) static void recoveryUsesNativeBranchAndNeverRepeatsPost(){
+        String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
+        User actor=fixture('r',ordinaryProfile(),unique);insert as system actor;
+        PermissionSet nativeRead=new PermissionSet(Name='DTORecovery'+unique,Label='DTO recovery test Branch read');
+        insert as system nativeRead;
+        insert as system new ObjectPermissions(ParentId=nativeRead.Id,SObjectType='Flosum__Branch__c',PermissionsRead=true);
+        insert as system new List<PermissionSetAssignment>{
+            new PermissionSetAssignment(AssigneeId=actor.Id,PermissionSetId=permission('DTO_Test_Operator')),
+            new PermissionSetAssignment(AssigneeId=actor.Id,PermissionSetId=nativeRead.Id)
+        };
+        List<Flosum__Branch__c> branches=[SELECT Id FROM Flosum__Branch__c WITH SYSTEM_MODE LIMIT 1];
+        System.assert(!branches.isEmpty(),'DTO_RECOVERY_BRANCH_REQUIRED');
+        Id branchId=branches[0].Id;
+        grantIfNeeded(actor,branchId,new User(Id=UserInfo.getUserId()));
+        System.runAs(actor){
+            DTO_TestExecution__c run=new DTO_TestExecution__c(Branch__c=branchId,State__c='Running',
+                RemoteJobId__c='707000000000001',MonitorJobId__c='707000000000009',
+                ActiveKey__c='00D000000000099',PollCount__c=3);
+            insert as system run;
+            Test.startTest();
+            System.assert(DTO_Recovery.sweep());
+            DTO_TestExecution__c current=[SELECT Id,State__c,RemoteJobId__c,MonitorJobId__c,MonitorData__c,ActiveKey__c
+                FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+            System.assertNotEquals('707000000000009',current.MonitorJobId__c);
+            System.assertEquals('707000000000001',current.RemoteJobId__c);
+            System.assertEquals(false,DTO_Recovery.recover(run.Id,true));
+            DTO_ExecutionController.requestAbort(branchId,run.Id,true);
+            DTO_ExecutionController.requestAbort(branchId,run.Id,true);
+            current=[SELECT Id,State__c,RemoteJobId__c,MonitorJobId__c,MonitorData__c,ActiveKey__c
+                FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+            System.assertEquals(true,DTO_Recovery.control(current).get('abortRequested'));
+            System.assertEquals('Running',current.State__c);
+            System.assertNotEquals(null,current.ActiveKey__c);
+            // Recovery by a stale finalizer must ignore the newer lease.
+            DTO_Recovery.finishWorker(run.Id,Id.valueOf('707000000000009'),'UNHANDLED_EXCEPTION');
+            DTO_Recovery.scheduleInTest=true;
+            try{
+                System.assert(DTO_Recovery.ensureWatchdog(),'DTO_WATCHDOG_SCHEDULE');
+                System.assert(DTO_Recovery.ensureWatchdog(),'DTO_WATCHDOG_SINGLE_OWNER');
+            }finally{DTO_Recovery.scheduleInTest=false;}
+            Test.stopTest();
+        }
+    }
 }

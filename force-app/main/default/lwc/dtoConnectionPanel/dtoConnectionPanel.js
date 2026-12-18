@@ -9,6 +9,8 @@ import branchPanelState from '@salesforce/apex/DTO_ExecutionController.branchPan
 import branchLiveProgress from '@salesforce/apex/DTO_ExecutionController.branchLiveProgress';
 import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
 import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMonitoring';
+import recoverExecution from '@salesforce/apex/DTO_ExecutionController.recoverExecution';
+import requestAbort from '@salesforce/apex/DTO_ExecutionController.requestAbort';
 
 const PENDING=new Set(['Requested','Queued','Running','MonitoringPaused','UnknownSubmission']);
 const TERMINAL=new Set(['Passed','Failed','Aborted','CompletedUnverified','OperationalError']);
@@ -33,6 +35,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     phase='Standalone';mode='RunSpecifiedTests';className='';coverage=false;confirmed=false;
     probeState='idle';probeMessage='';submitting=false;loadingState=false;error='';targetError='';run;pendingCount=0;live;liveUnavailable=false;timingAttemptKey;liveGeneration=0;
     preferredId;dismissedId;storageWarning=false;historyHref;detailsHref;uncertainSubmission=false;
+    abortConfirm=false;abortInFlight=false;abortSentId;lastTerminalRead=0;lastRecoveryId;lastRecoveryAt=0;
     phases=[{label:'Pre-Deployment',value:'Pre-Deployment'},{label:'Post-Deployment',value:'Post-Deployment'},{label:'Standalone',value:'Standalone'}];
     modes=[{label:'Uma classe Apex',value:'RunSpecifiedTests'},{label:'Todos os testes locais (RunLocalTests)',value:'RunLocalTests'}];
     @api get recordId(){return this._recordId;}
@@ -47,7 +50,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         this.stopTimer();this.authorized=false;this.fullOptions=false;this.expanded=false;this.runOpen=false;this.stepsOpen=false;this.loadingTargets=false;
         this.options=[];this.selected='';this.phase='Standalone';this.mode='RunSpecifiedTests';this.className='';this.coverage=false;this.confirmed=false;
         this.probeState='idle';this.probeMessage='';this.submitting=false;this.loadingState=false;this.error='';this.targetError='';
-        this.run=undefined;this.live=undefined;this.liveUnavailable=false;this.timingAttemptKey=undefined;this.liveGeneration++;this.preferredId=undefined;this.pendingCount=0;this.historyHref=undefined;this.detailsHref=undefined;
+        this.run=undefined;this.live=undefined;this.liveUnavailable=false;this.timingAttemptKey=undefined;this.liveGeneration++;this.abortConfirm=false;this.abortInFlight=false;this.abortSentId=undefined;this.lastTerminalRead=0;this.lastRecoveryId=undefined;this.lastRecoveryAt=0;this.preferredId=undefined;this.pendingCount=0;this.historyHref=undefined;this.detailsHref=undefined;
         this.dismissedId=undefined;this.storageWarning=false;this.uncertainSubmission=false;
     }
     async initialize(){
@@ -168,11 +171,15 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
             this.run=data?.run&&data.run.id!==this.dismissedId?data.run:undefined;
             if(this.run?.id!==old){
                 this.stepsOpen=false;this.live=undefined;this.liveUnavailable=false;this.timingAttemptKey=undefined;this.liveGeneration++;
+                this.abortConfirm=false;this.abortInFlight=false;this.abortSentId=undefined;this.lastTerminalRead=0;this.lastRecoveryId=undefined;this.lastRecoveryAt=0;
                 if(this.run&&(this.isPending||this.collecting||this.run.id===this.preferredId)){this.expanded=false;this.runOpen=true;}
                 else if(!this.run||this.run.id!==this.preferredId)this.runOpen=false;
             }else if(this.run&&(this.isPending||this.collecting)&&!this.expanded)this.runOpen=true;
             if(this.run?.id!==old||(!this.detailsHref&&(this.isTerminal||this.canResume||this.run?.state==='UnknownSubmission')))this.generateDetailsUrl(g,this.run?.id);
-            if(this.showRun)await this.refreshLive(g,sg);
+            if(this.showRun){
+                await this.refreshLive(g,sg);
+                if(g===this.generation&&sg===this.stateGeneration)await this.recoverIfStalled(g);
+            }
         }catch(e){
             if(g!==this.generation||sg!==this.stateGeneration)return;
             // Keep the last confirmed view on transient refresh failures; authorization errors still clear it.
@@ -193,13 +200,18 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     async refreshLive(g,sg){
         const id=this.run?.id,lg=this.liveGeneration;
         if(!id||(!this.liveActive&&!this.isTerminal))return;
-        if(this.remoteFinished&&this.remoteDurationMs!==null)return;
+        // Terminal samples may change after the first completion response. Re-read every 15 seconds
+        // until the durable local state is terminal; do not freeze the first remote counters.
+        if(this.remoteFinished&&this.lastTerminalRead&&Date.now()-this.lastTerminalRead<IDLE_POLL)return;
         if(this.isTerminal&&(this.remoteDurationMs!==null||this.timingAttemptKey===this.remoteTimingKey))return;
         if(this.isTerminal)this.timingAttemptKey=this.remoteTimingKey;
         try{
             const data=await branchLiveProgress({branchId:this.recordId,executionId:id});
             if(g!==this.generation||sg!==this.stateGeneration||lg!==this.liveGeneration||id!==this.run?.id)return;
-            if(data?.available){this.live=data;this.liveUnavailable=false;}
+            if(data?.available){
+                this.live=data;this.liveUnavailable=false;
+                if(REMOTE_TERMINAL.has(data.remoteState))this.lastTerminalRead=Date.now();
+            }
             else if(this.liveActive&&this.live)this.liveUnavailable=true;
         }catch(e){
             if(g!==this.generation||sg!==this.stateGeneration||lg!==this.liveGeneration||id!==this.run?.id)return;
@@ -235,6 +247,59 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get collecting(){return this.run?.methodState==='Collecting'||this.run?.coverageState==='Collecting';}
     get canDismiss(){return this.isTerminal&&!this.collecting&&!this.loadingState;}
     get canResume(){return this.run?.state==='MonitoringPaused'&&!this.submitting;}
+    get canRecover(){return !this.submitting&&!this.abortInFlight&&(this.run?.monitorStalled===true||
+        (this.isTerminal&&this.run?.state!=='OperationalError'&&(
+            (safeCount(this.run?.completed)>0&&['NotArchived','Paused','Failed'].includes(this.run?.methodState))||
+            (this.run?.methodState==='Complete'&&this.run?.coverageRequested===true&&['NotArchived','Paused','Failed'].includes(this.run?.coverageState)))));}
+    get canAbort(){return this.run?.canAbort===true&&!this.remoteFinished&&!this.run?.abortRequested&&
+        this.abortSentId!==this.run?.id&&!this.abortInFlight&&!this.submitting;}
+    get showAbortConfirm(){return this.abortConfirm&&this.canAbort;}
+    get abortPending(){return this.isPending&&(this.run?.abortRequested===true||this.abortSentId===this.run?.id);}
+    get abortText(){return this.run?.abortExhausted?'Abort não confirmado pelo target; o monitoramento continua.':'Abort solicitado · aguardando confirmação do target.';}
+    get diagnosticText(){
+        if(this.run?.state==='CompletedUnverified'){
+            const errors=safeCount(this.run?.remoteErrors)||0;
+            const queue=this.run?.queueStatusSample;
+            const issueText=queue&&Object.keys(queue).length?' · classes não concluídas (amostra): '+Object.entries(queue).map(([status,count])=>status+' '+count).join(', '):'';
+            const logText=errors?' · '+formatCount(errors)+' indisponibilidade(s) registradas':'';
+            const total=safeCount(this.run?.enqueued),done=safeCount(this.run?.completed);
+            if(total!==null&&done!==null&&total>done)return formatCount(total-done)+' métodos não contabilizados. Resultado inconclusivo.'+issueText+logText;
+            return 'Contadores remotos não comprovam aprovação.';
+        }
+        if(this.run?.monitorStalled)return 'Monitor local interrompido · recuperação do mesmo job disponível.';
+        if(this.run?.terminalSamples>0&&this.liveActive)return 'Revalidando contadores remotos ('+this.run.terminalSamples+'/3).';
+        if(this.liveActive&&this.run?.watchdogUnavailable)return 'Watchdog agendado indisponível; recuperação local continua disponível.';
+        if(this.liveUnavailable&&this.run?.lastErrorCode)return 'Última falha do monitor: '+this.run.lastErrorCode;
+        return '';
+    }
+    get hasDiagnostic(){return !!this.diagnosticText;}
+    async recoverIfStalled(g){
+        const id=this.run?.id;
+        if(!id||!this.run?.monitorStalled||this.submitting||this.abortInFlight)return;
+        if(this.lastRecoveryId===id&&Date.now()-this.lastRecoveryAt<60000)return;
+        this.lastRecoveryId=id;this.lastRecoveryAt=Date.now();
+        try{await recoverExecution({branchId:this.recordId,executionId:id,manual:false});}
+        catch(e){if(g===this.generation)this.handleError(e,'Recuperação automática indisponível. Retome o monitoramento.');}
+    }
+    async recover(){
+        if(!this.canRecover||!this.authorized)return;
+        const g=this.generation,id=this.run.id;this.submitting=true;this.error='';
+        try{await recoverExecution({branchId:this.recordId,executionId:id,manual:true});if(g===this.generation)await this.refreshState();}
+        catch(e){if(g===this.generation)this.handleError(e,'Não foi possível recuperar o job ou snapshot existente.');}
+        finally{if(g===this.generation)this.submitting=false;}
+    }
+    openAbort(){if(this.canAbort)this.abortConfirm=true;}
+    cancelAbort(){this.abortConfirm=false;}
+    async confirmAbort(){
+        if(!this.canAbort||!this.abortConfirm)return;
+        const g=this.generation,id=this.run.id;this.abortConfirm=false;this.abortInFlight=true;this.error='';
+        try{
+            await requestAbort({branchId:this.recordId,executionId:id,confirmed:true});
+            if(g===this.generation&&this.run?.id===id){this.abortSentId=id;await this.refreshState();}
+        }catch(e){
+            if(g===this.generation){this.handleError(e,'Abort não confirmado. Atualize a execução antes de tentar novamente.');await this.refreshState();}
+        }finally{if(g===this.generation)this.abortInFlight=false;}
+    }
     get submissionLabel(){return this.run?.state==='UnknownSubmission'?'Envio sem confirmação — não repetir':this.run?.state==='Requested'?'Solicitação registrada':this.run?.state==='OperationalError'?'Consulte o estado da execução':'Solicitação registrada';}
     // Use only the observed remote sample when available, not predicted progress.
     get progressData(){return this.liveActive&&this.live?.remoteState?this.live:this.run||{};}
@@ -263,7 +328,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         const processing=remote==='Processing'||(!remote&&state==='Running'),queued=!this.remoteFinished&&!processing&&['Requested','Queued'].includes(state),paused=['MonitoringPaused','UnknownSubmission','CompletedUnverified'].includes(state);
         const remoteFailed=remote==='Failed'||remote==='Aborted'||safeCount(this.progressData.failed)>0;
         const apexMark=this.remoteFinished?(remoteFailed?'failed':known&&this.progressPercent===100&&safeCount(this.progressData.failed)===0?'done':'paused'):queued?'wait':processing?'running':paused?'paused':state==='Passed'?'done':['Failed','Aborted','OperationalError'].includes(state)?'failed':'wait';
-        let apexText=queued?(known?this.progressText+' · aguardando capacidade do target':'Aguardando capacidade do target'):state==='UnknownSubmission'?'Envio sem confirmação — não repetir':state==='CompletedUnverified'?'Resultado remoto não confirmado':state==='MonitoringPaused'?'Último progresso confirmado: '+this.progressText+' · monitoramento pausado':this.progressText;
+        let apexText=queued?(known?this.progressText+' · aguardando capacidade do target':'Aguardando capacidade do target'):state==='UnknownSubmission'?'Envio sem confirmação — não repetir':state==='CompletedUnverified'?'Resultado remoto não confirmado · '+this.progressText:state==='MonitoringPaused'?'Último progresso confirmado: '+this.progressText+' · monitoramento pausado':this.progressText;
         if((processing||this.remoteFinished||['Passed','Failed'].includes(state))&&safeCount(this.progressData.failed)!==null)apexText+=' · '+this.failedText+' falhas';
         if(this.remoteElapsedText)apexText+=' · '+this.remoteElapsedText+(this.remoteDurationMs!==null?' (tempo remoto)':' (decorrido no target)');
         if(this.remoteFinished)apexText+=' · job remoto encerrado; aguardando registro local';

@@ -7,6 +7,8 @@ import branchPanelState from '@salesforce/apex/DTO_ExecutionController.branchPan
 import branchLiveProgress from '@salesforce/apex/DTO_ExecutionController.branchLiveProgress';
 import startExecution from '@salesforce/apex/DTO_ExecutionController.startExecution';
 import resumeMonitoring from '@salesforce/apex/DTO_ExecutionController.resumeMonitoring';
+import recoverExecution from '@salesforce/apex/DTO_ExecutionController.recoverExecution';
+import requestAbort from '@salesforce/apex/DTO_ExecutionController.requestAbort';
 jest.mock('@salesforce/customPermission/DTO_Operate',()=>({default:true}),{virtual:true});
 jest.mock('@salesforce/user/Id',()=>({default:'actor1'}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.branchCapabilities',()=>({default:jest.fn()}),{virtual:true});
@@ -16,6 +18,8 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.branchPanelState',()=>({defa
 jest.mock('@salesforce/apex/DTO_ExecutionController.branchLiveProgress',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.startExecution',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.resumeMonitoring',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.recoverExecution',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.requestAbort',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('lightning/navigation',()=>{
     const GenerateUrl=Symbol('GenerateUrl');
     const mixin=Base=>class extends Base{[GenerateUrl](page){return Promise.resolve('/lightning/cmp/'+(page.attributes.pageRef?.attributes.componentName||page.attributes.pageRef?.attributes.apiName||page.attributes.componentName));}};
@@ -111,5 +115,41 @@ describe('I2 Branch launch and persisted progress',()=>{
   const e=mount();await flush();jest.advanceTimersByTime(5000);await flush();
   expect(e.shadowRoot.textContent).toContain('7 / 32 métodos');expect(e.shadowRoot.textContent).toContain('último progresso confirmado');
   jest.advanceTimersByTime(5000);await flush();expect(branchLiveProgress).toHaveBeenCalledTimes(2);
+ });
+ it('keeps terminal remote samples refreshing until the local outcome is recorded',async()=>{
+  jest.useFakeTimers();
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',enqueued:3258,completed:3216,methodState:'NotArchived'},pendingCount:1});
+  branchLiveProgress.mockResolvedValueOnce({available:true,remoteState:'Completed',enqueued:3258,completed:3216,failed:0,remoteDurationMs:971000})
+    .mockResolvedValueOnce({available:true,remoteState:'Completed',enqueued:3258,completed:3258,failed:0,remoteDurationMs:971000});
+  const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Finalizando');expect(e.shadowRoot.textContent).toContain('98%');
+  for(let i=0;i<3;i++){jest.advanceTimersByTime(5000);await flush();}
+  expect(branchLiveProgress).toHaveBeenCalledTimes(2);expect(e.shadowRoot.textContent).toContain('100%');
+  expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('automatically reconciles a stale monitor once per minute without starting tests',async()=>{
+  jest.useFakeTimers();recoverExecution.mockResolvedValue(true);
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',monitorStalled:true,methodState:'NotArchived'},pendingCount:1});
+  const e=mount();await flush();
+  expect(recoverExecution).toHaveBeenCalledWith({branchId:'branch1',executionId:'run1',manual:false});
+  jest.advanceTimersByTime(5000);await flush();expect(recoverExecution).toHaveBeenCalledTimes(1);
+  expect(button(e,'Recuperar execução')).toBeDefined();expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('shows a minimal Abort only for a known active job and requires confirmation',async()=>{
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',canAbort:true,methodState:'NotArchived'},pendingCount:1});
+  requestAbort.mockResolvedValue(undefined);
+  const e=mount();await flush();button(e,'Abort').click();await flush();
+  expect(requestAbort).not.toHaveBeenCalled();expect(button(e,'Confirmar Abort')).toBeDefined();
+  button(e,'Cancelar').click();await flush();expect(requestAbort).not.toHaveBeenCalled();
+  button(e,'Abort').click();await flush();button(e,'Confirmar Abort').click();await flush();
+  expect(requestAbort).toHaveBeenCalledWith({branchId:'branch1',executionId:'run1',confirmed:true});
+  expect(button(e,'Abort')).toBeUndefined();expect(e.shadowRoot.textContent).toContain('aguardando confirmação do target');
+  expect(startExecution).not.toHaveBeenCalled();
+ });
+ it('displays unverified discrepancy rather than a green Passed status',async()=>{
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'CompletedUnverified',enqueued:3258,completed:3216,failed:0,methodState:'Complete'},pendingCount:0});
+  const e=mount();await flush();button(e,'Última execução').click();await flush();
+  expect(e.shadowRoot.textContent).toContain('42 métodos não contabilizados');
+  expect(e.shadowRoot.textContent).toContain('98%');expect(button(e,'Abort')).toBeUndefined();
+  expect(e.shadowRoot.querySelector('.status.green')).toBeNull();
  });
 });
