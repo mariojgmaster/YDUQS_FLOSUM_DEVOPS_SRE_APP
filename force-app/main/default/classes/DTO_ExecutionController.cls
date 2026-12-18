@@ -311,9 +311,13 @@ public with sharing class DTO_ExecutionController {
         System.enqueueJob(new DTO_TestRunner(run.Id), 1);
     }
 
+    private static DTO_TestExecution__c historyDetail(Id branchId,Id executionId,Boolean completed){
+        authorize();verifyBranch(branchId);
+        return DTO_SharedHistory.detail(branchId,executionId,completed);
+    }
     @AuraEnabled
     public static Map<String,Object> executionDetails(Id branchId, Id executionId, String afterId) {
-        DTO_TestExecution__c run = DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run = historyDetail(branchId,executionId,true);
         if (DTO_ResultArchive.isComplete(run)) {
             try { return DTO_ResultArchive.readPage(run,afterId); }
             catch (Exception e) { throw error('Snapshot indisponível ou integridade não confirmada.'); }
@@ -325,7 +329,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> archiveStatus(Id branchId,Id executionId) {
-        return DTO_ResultArchive.status(DTO_SharedHistory.detail(branchId,executionId,true));
+        return DTO_ResultArchive.status(historyDetail(branchId,executionId,true));
     }
     @AuraEnabled
     public static Map<String,Object> archiveExecution(Id branchId,Id executionId) {
@@ -508,7 +512,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> snapshotManagement(Id branchId,Id executionId){
-        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run=historyDetail(branchId,executionId,true);
         try{Map<String,Object> result=DTO_CoverageArchive.management(run);result.put('canManageRetention',DTO_ConnectionController.canAdminister()&&run.OwnerId==UserInfo.getUserId());return result;}
         catch(Exception e){throw error('Não foi possível consultar a gestão dos snapshots.');}
     }
@@ -554,7 +558,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> historicalCoveragePage(Id branchId,Id executionId,String afterId){
-        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run=historyDetail(branchId,executionId,true);
         try{return DTO_CoverageArchive.readPage(run,afterId);}
         catch(Exception e){throw error('Snapshot de cobertura indisponível ou integridade não confirmada.');}
     }
@@ -747,13 +751,13 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> appMethodIndex(Id branchId,Id executionId,Integer offset){
-        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run=historyDetail(branchId,executionId,true);
         try{return DTO_ResultArchive.methodIndex(run,offset);}
         catch(Exception e){throw error('Índice de métodos indisponível ou integridade não confirmada.');}
     }
     @AuraEnabled
     public static Map<String,Object> appMethodDetail(Id branchId,Id executionId,String cursor,String resultId){
-        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run=historyDetail(branchId,executionId,true);
         if(String.isBlank(resultId)||resultId.length()>80||(cursor!=null&&cursor.length()>80))throw error('Método indisponível.');
         try{
             Map<String,Object> page=DTO_ResultArchive.readPage(run,cursor);
@@ -771,7 +775,7 @@ public with sharing class DTO_ExecutionController {
     }
     @AuraEnabled
     public static Map<String,Object> appCoverageIndex(Id branchId,Id executionId,Integer offset){
-        DTO_TestExecution__c run=DTO_SharedHistory.detail(branchId,executionId,true);
+        DTO_TestExecution__c run=historyDetail(branchId,executionId,true);
         try{return DTO_CoverageArchive.componentIndex(run,offset);}
         catch(Exception e){throw error('Índice de cobertura indisponível ou integridade não confirmada.');}
     }

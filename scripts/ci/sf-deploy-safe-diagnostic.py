@@ -208,6 +208,12 @@ def _snapshot_test_diagnostics(item, method, method_root, allowed_names):
              "DTO_AccessPolicyTest": "DTO_AccessPolicy"}
     klass = item.get("name")
     store = pairs.get(klass) if isinstance(klass,str) else None
+    # DTO 1.0.0 has distinct reviewed service classes. Keep the same
+    # allowlist/line-bounds contract; never expose arbitrary stack origins.
+    if klass == "DTO_AccessPolicyTest" and "DTO_SharedArchive" in allowed_names:
+        store = "DTO_SharedArchive"
+    if klass == "DTO_ExecutionControllerTest" and "DTO_ExecutionController" in allowed_names:
+        store = "DTO_ExecutionController"
     if store is None or klass not in allowed_names or store not in allowed_names:
         return {}
     if item.get("name") != klass or method not in _reviewed_test_methods(klass, method_root):
@@ -238,6 +244,9 @@ def _snapshot_test_diagnostics(item, method, method_root, allowed_names):
         ("HEAP_LIMIT", r"Apex heap size too large"),
         ("DML_LIMIT", r"Too many DML"),
         ("QUERY_LIMIT", r"Too many SOQL"),
+        ("SOBJECT", r"System\.SObjectException"),
+        ("AURA_HANDLED", r"System\.AuraHandledException"),
+        ("TYPE", r"System\.TypeException"),
         ("DML", r"System\.DmlException"),
         ("QUERY", r"System\.QueryException"),
         ("STRING", r"System\.StringException"),
@@ -251,7 +260,15 @@ def _snapshot_test_diagnostics(item, method, method_root, allowed_names):
     if not isinstance(trace, str):
         return out
     # Return only a bounded integer for an exact reviewed class prefix.
-    for name, key in ((klass, "synthetic_test_line"), (store, "synthetic_store_line")):
+    frames = [(klass, "synthetic_test_line"), (store, "synthetic_store_line")]
+    for reviewed, key in (("DTO_SharedHistory","shared_history_line"),
+                          ("DTO_SharedArchive","shared_archive_line"),
+                          ("DTO_SnapshotPageStore","snapshot_store_line"),
+                          ("DTO_ResultArchive","result_archive_line"),
+                          ("DTO_CoverageArchive","coverage_archive_line")):
+        if klass in ("DTO_AccessPolicyTest","DTO_ExecutionControllerTest") and reviewed in allowed_names:
+            frames.append((reviewed,key))
+    for name, key in frames:
         match = re.search(r"(?:^|\n)Class\." + re.escape(name) +
                           r"\.[A-Za-z][A-Za-z0-9_]*: line (\d{1,5}), column \d{1,5}",
                           trace[:8000])
