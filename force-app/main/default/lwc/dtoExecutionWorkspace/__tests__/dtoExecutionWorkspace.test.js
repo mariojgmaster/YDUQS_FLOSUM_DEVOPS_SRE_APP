@@ -8,6 +8,7 @@ import appMethodDetail from '@salesforce/apex/DTO_ExecutionController.appMethodD
 import appCoverageIndex from '@salesforce/apex/DTO_ExecutionController.appCoverageIndex';
 import branchLiveProgress from '@salesforce/apex/DTO_ExecutionController.branchLiveProgress';
 import archiveStatus from '@salesforce/apex/DTO_ExecutionController.archiveStatus';
+import migrateHistoricalArchive from '@salesforce/apex/DTO_ExecutionController.migrateHistoricalArchive';
 import archiveExecution from '@salesforce/apex/DTO_ExecutionController.archiveExecution';
 import snapshotManagement from '@salesforce/apex/DTO_ExecutionController.snapshotManagement';
 import captureCoverage from '@salesforce/apex/DTO_ExecutionController.captureCoverage';
@@ -21,6 +22,7 @@ jest.mock('@salesforce/apex/DTO_ExecutionController.appMethodDetail',()=>({defau
 jest.mock('@salesforce/apex/DTO_ExecutionController.appCoverageIndex',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.branchLiveProgress',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.archiveStatus',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.migrateHistoricalArchive',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.archiveExecution',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.snapshotManagement',()=>({default:jest.fn()}),{virtual:true});
 jest.mock('@salesforce/apex/DTO_ExecutionController.captureCoverage',()=>({default:jest.fn()}),{virtual:true});
@@ -66,4 +68,21 @@ it('shows historical coverage including N/A and verifies before enabling CSV',as
 });
 it('distinguishes an incomplete archive from the passed test result',async()=>{
  appDetailSummary.mockResolvedValue({...run,methodState:'Incomplete'});const e=mount();route();await flush();activate(e,'methods');await flush();expect(e.shadowRoot.textContent).toContain('Passed');expect(e.shadowRoot.textContent).toContain('Incompleto');expect(appMethodIndex).not.toHaveBeenCalled();
+});
+
+it('offers legacy migration only to the owner and processes bounded pages',async()=>{
+ appDetailSummary.mockResolvedValue({...run,isOwner:true,legacyPending:2});
+ migrateHistoricalArchive.mockResolvedValueOnce({remaining:1,complete:false}).mockResolvedValueOnce({remaining:0,complete:true});
+ const e=mount();route();await flush();
+ const button=[...e.shadowRoot.querySelectorAll('lightning-button')].find(x=>x.label==='Disponibilizar histórico anterior');
+ expect(button).toBeTruthy();button.click();await flush();
+ expect(migrateHistoricalArchive).toHaveBeenCalledTimes(2);
+ expect(e.shadowRoot.textContent).toContain('Histórico disponibilizado');
+});
+it('shows legacy status to another authorized requester without migration or remote action',async()=>{
+ appDetailSummary.mockResolvedValue({...run,isOwner:false,legacyPending:2,remoteDurationMs:null});
+ const e=mount();route();await flush();
+ expect(e.shadowRoot.textContent).toContain('aguardam disponibilização pelo solicitante');
+ expect([...e.shadowRoot.querySelectorAll('lightning-button')].some(x=>x.label==='Disponibilizar histórico anterior')).toBe(false);
+ expect(branchLiveProgress).not.toHaveBeenCalled();
 });

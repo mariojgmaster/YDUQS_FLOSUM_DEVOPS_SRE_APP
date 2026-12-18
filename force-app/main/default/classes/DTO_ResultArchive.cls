@@ -127,8 +127,10 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         // No public or record share. Private file owned by requesting user; the manifest links it to the execution.
         ContentVersion version=new ContentVersion(Title=title,PathOnClient=title+'.json',VersionData=data);
         insert as user version;
-        pages(m).add(new Map<String,Object>{'version'=>String.valueOf(version.Id),'sha256'=>sha(data),
-            'cursor'=>cursor,'next'=>nextCursor,'count'=>items.size()});
+        Map<String,Object> ref=new Map<String,Object>{'version'=>String.valueOf(version.Id),'sha256'=>sha(data),
+            'cursor'=>cursor,'next'=>nextCursor,'count'=>items.size()};
+        if(run.getPopulatedFieldsAsMap().get('Branch__c')!=null)DTO_SharedArchive.mirror(run,'Methods',pages(m).size(),ref,data);
+        pages(m).add(ref);
         m.put('count',total);m.put('cursor',nextCursor);
         if(nextCursor==null){
             m.put('state',total==expected?'Complete':'Incomplete');m.put('job',null);m.put('lease',null);
@@ -141,16 +143,30 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         Map<String,Object> m=manifest(run);
         if(state(m)!='Complete') throw new ArchiveException('Snapshot não está completo.');
         Map<String,Object> ref;
-        for(Object entry:pages(m)){
-            Map<String,Object> candidate=(Map<String,Object>)entry;
-            if(same((String)candidate.get('cursor'),cursor)){ref=candidate;break;}
+        Integer ordinal=0;
+        for(Object raw:pages(m)){
+            Map<String,Object> item=(Map<String,Object>)raw;
+            if(same((String)item.get('cursor'),cursor)){ref=item;break;}
+            ordinal++;
         }
-        if(ref==null) throw new ArchiveException('Página arquivada indisponível.');
-        Id versionId=Id.valueOf((String)ref.get('version'));
-        Id actor=UserInfo.getUserId();
-        List<ContentVersion> versions=[SELECT Id,VersionData FROM ContentVersion WHERE Id=:versionId AND CreatedById=:actor WITH USER_MODE LIMIT 1];
-        if(versions.isEmpty()||sha(versions[0].VersionData)!=(String)ref.get('sha256')) throw new ArchiveException('Arquivo ausente ou integridade divergente.');
-        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(versions[0].VersionData.toString());
+        if(ref==null)throw new ArchiveException('Página arquivada indisponível.');
+        Blob data;
+        if(DTO_SharedArchive.isShared(ref)){
+            if(!DTO_SharedArchive.ready(m)) {
+                // Until all pages are mirrored, owner-only private Files remain readable.
+                DTO_AccessPolicy.requireExecution(run.Branch__c,run.Id,true);
+            }
+            data=DTO_SharedArchive.read(run,'Methods',ordinal,ref);
+        }else{
+            if(run.getPopulatedFieldsAsMap().get('Branch__c')!=null)DTO_AccessPolicy.requireExecution(run.Branch__c,run.Id,true);
+            Id versionId=Id.valueOf((String)ref.get('version'));
+            Id actor=UserInfo.getUserId();
+            List<ContentVersion> versions=[SELECT Id,VersionData FROM ContentVersion WHERE Id=:versionId AND CreatedById=:actor WITH USER_MODE LIMIT 1];
+            if(versions.isEmpty()||sha(versions[0].VersionData)!=(String)ref.get('sha256')) throw new ArchiveException('Arquivo ausente ou integridade divergente.');
+            data=versions[0].VersionData;
+    
+        }
+        Map<String,Object> result=(Map<String,Object>)JSON.deserializeUntyped(data.toString());
         List<Object> items=(List<Object>)result.get('items');
         if(items==null||items.size()!=n(ref.get('count'))||!same((String)result.get('nextCursor'),(String)ref.get('next')))
             throw new ArchiveException('Conteúdo arquivado inválido.');
@@ -170,21 +186,26 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         if(offset==null||offset<0||offset>=refs.size())throw new ArchiveException('Página inválida.');
         Integer endIndex=Math.min(offset+4,refs.size());
         Set<Id> ids=new Set<Id>();
-        for(Integer i=offset;i<endIndex;i++)ids.add(Id.valueOf((String)((Map<String,Object>)refs[i]).get('version')));
-        if(ids.size()!=endIndex-offset)throw new ArchiveException('Versões duplicadas.');
+        Set<Id> allVersions=new Set<Id>();
+        for(Integer i=offset;i<endIndex;i++){
+            Map<String,Object> ref=(Map<String,Object>)refs[i];
+            Id version=Id.valueOf((String)ref.get('version'));
+            allVersions.add(version);
+            if(!DTO_SharedArchive.isShared(ref))ids.add(version);
+        }
+        if(allVersions.size()!=endIndex-offset)throw new ArchiveException('Versões duplicadas.');
         Id actor=UserInfo.getUserId();
-        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>([
-            SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE
-        ]);
+        Map<Id,ContentVersion> sizes=new Map<Id,ContentVersion>();
+        if(!ids.isEmpty())sizes=new Map<Id,ContentVersion>([SELECT Id,ContentSize FROM ContentVersion WHERE Id IN :ids AND CreatedById=:actor WITH USER_MODE]);
         List<Map<String,Object>> items=new List<Map<String,Object>>();
         Integer loadedBytes=0;
         Integer next=offset;
         for(Integer i=offset;i<endIndex;i++){
             Map<String,Object> ref=(Map<String,Object>)refs[i];
             Id version=Id.valueOf((String)ref.get('version'));
-            if(!sizes.containsKey(version)||sizes.get(version).ContentSize==null)
+            if(!DTO_SharedArchive.isShared(ref)&&(!sizes.containsKey(version)||sizes.get(version).ContentSize==null))
                 throw new ArchiveException('Arquivo indisponível.');
-            Integer bytes=sizes.get(version).ContentSize;
+            Integer bytes=DTO_SharedArchive.isShared(ref)?DTO_SharedArchive.size(ref):sizes.get(version).ContentSize;
             // Large files are read one at a time, using the existing verified reader.
             if(i>offset&&(loadedBytes+bytes>262144||Limits.getHeapSize()>1000000))break;
             String cursor=(String)ref.get('cursor');

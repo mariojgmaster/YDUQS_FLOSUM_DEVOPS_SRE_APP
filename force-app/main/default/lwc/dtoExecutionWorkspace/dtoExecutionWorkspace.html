@@ -10,6 +10,8 @@
             <div class="kpis"><template for:each={metrics} for:item="m"><div class="panel metric" key={m.label}><p class="note">{m.label}</p><p class={m.style}>{m.value}</p></div></template></div>
             <template lwc:if={unverified}><div class="notice warning-text" role="status">Resultado não confirmado ou erro operacional. Não interpretar como sucesso.</div></template>
             <template lwc:if={isPaused}><div class="notice" role="status">Monitoramento pausado ou envio não confirmado. O job remoto pode continuar.</div></template>
+            <template lwc:if={canMigrate}><div class="notice"><p>Este resultado foi arquivado antes do histórico compartilhado. Disponibilize os arquivos existentes sem executar os testes novamente.</p><lightning-button label="Disponibilizar histórico anterior" onclick={migrateHistory} disabled={actionBusy}></lightning-button></div></template>
+            <template lwc:if={legacyUnavailable}><div class="notice">Arquivos históricos anteriores aguardam disponibilização pelo solicitante. O resumo permanece visível.</div></template>
             <template lwc:if={actionError}><div class="notice warning-text" role="alert">{actionError}</div></template>
             <template lwc:if={actionMessage}><div class="notice" role="status">{actionMessage}</div></template>
             <template lwc:if={exportError}><div class="notice warning-text" role="alert">{exportError}</div></template>

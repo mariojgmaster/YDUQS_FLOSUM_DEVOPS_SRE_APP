@@ -8,12 +8,10 @@
         catch(AuraHandledException e){System.assert(e.getMessage().contains('Cursor'));}
         try{DTO_DashboardService.validate(30,null,System.now().addDays(1));System.assert(false);}
         catch(AuraHandledException e){System.assert(e.getMessage().contains('referência'));}
-        Map<String,Object> result=DTO_DashboardService.readPage(null,true,30,null,null);
-        System.assertEquals(0,((List<Map<String,Object>>)result.get('items')).size());
-        System.assertEquals(null,result.get('nextCursor'));
-        System.assertNotEquals(null,result.get('asOf'));
-        result=DTO_DashboardService.readPage(null,false,7,null,(Datetime)result.get('asOf'));
-        System.assertEquals(0,result.get('scanned'));
+        Boolean rejected=false;
+        try{DTO_DashboardService.readPage(null,false,7,null,System.now());}
+        catch(Exception e){rejected=true;}
+        System.assert(rejected,'Null Branch cannot authorize a history read');
     }
     @IsTest static void summarizesConfirmedCountersAndHistoricalAssociation(){
         DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Failed',ExecutionPhase__c='Post-Deployment',
@@ -40,13 +38,10 @@
         List<DTO_TestExecution__c> runs=new List<DTO_TestExecution__c>();
         for(Integer i=0;i<51;i++)runs.add(new DTO_TestExecution__c(State__c='Passed'));
         insert as system runs;
-        Map<String,Object> first=DTO_DashboardService.readPage(null,false,30,null,null);
-        System.assertEquals(50,first.get('scanned'));
-        System.assertEquals(0,((List<Map<String,Object>>)first.get('items')).size());
-        System.assertNotEquals(null,first.get('nextCursor'));
-        Map<String,Object> next=DTO_DashboardService.readPage(null,false,30,(Id)first.get('nextCursor'),(Datetime)first.get('asOf'));
-        System.assertEquals(1,next.get('scanned'));
-        System.assertEquals(null,next.get('nextCursor'));
+        Boolean denied=false;
+        try{DTO_DashboardService.readPage(null,false,30,null,null);}
+        catch(Exception e){denied=true;}
+        System.assert(denied,'No unscoped cursor or counts');
     }
     @IsTest static void projectsOnlyAuthorizedRows(){
         DTO_TestExecution__c run=new DTO_TestExecution__c(State__c='Passed');

@@ -1,3 +1,4 @@
+import USER_ID from '@salesforce/user/Id';
 import {csv,download} from 'c/dtoReportUtils';
 import associateDeployment from '@salesforce/apex/DTO_ExecutionController.associateDeployment';
 import deploymentCandidates from '@salesforce/apex/DTO_ExecutionController.deploymentCandidates';
@@ -357,7 +358,7 @@ export default class DtoLegacyWorkspace extends LightningElement {
         if(!this.recordId||this.loadingHistory)return;
         this.loadingHistory=true;this.historyError='';
         try{const rows=await listExecutions({branchId:this.recordId});
-            this.runs=rows.map(r=>({...r,targetName:r.Target__r?.Name||'—',canResume:r.State__c==='MonitoringPaused',
+            this.runs=rows.map(r=>({...r,targetName:r.Target__r?.Name||'—',isMine:!r.OwnerId||r.OwnerId===USER_ID,canResume:(!r.OwnerId||r.OwnerId===USER_ID)&&r.State__c==='MonitoringPaused',
                 canDetails:!!r.RemoteJobId__c&&['Passed','Failed','Aborted','CompletedUnverified'].includes(r.State__c),
                 scope:r.TestLevel__c==='RunLocalTests'?'RunLocalTests':(r.ClassName__c||'Escopo não disponível'),
                 phaseLabel:r.ExecutionPhase__c||'Fase não informada',coverageLabel:r.CollectCoverage__c===true?'Coleta solicitada':r.CollectCoverage__c===false?'Sem coleta':'Cobertura não informada',
@@ -398,7 +399,8 @@ export default class DtoLegacyWorkspace extends LightningElement {
         finally{if(generation===this.coverageGeneration)this.coverageBusy=false;}
     }
     get archiveCollecting(){return this.archiveInfo?.state==='Collecting';}
-    get canArchive(){return !!this.archiveInfo&&['NotArchived','Paused','Collecting'].includes(this.archiveInfo.state);}
+    get detailOwned(){return this.runs.find(r=>r.Id===this.detailRunId)?.isMine!==false;}
+    get canArchive(){return this.detailOwned&&!!this.archiveInfo&&['NotArchived','Paused','Collecting'].includes(this.archiveInfo.state);}
     get archiveDisabled(){return this.archiveBusy||this.detailBusy;}
     get archiveLabel(){return this.archiveInfo?.state==='NotArchived'?'Arquivar resultados':'Verificar / retomar arquivo';}
     get archiveText(){const a=this.archiveInfo;if(!a)return '—';const labels={NotArchived:'Não arquivado',Collecting:'Arquivando',Paused:'Pausado',Incomplete:'Incompleto',Complete:'Arquivado'};return (labels[a.state]||a.state)+' · '+a.count+' / '+(a.expected??'—')+' métodos · '+a.pages+' páginas';}
@@ -430,7 +432,7 @@ export default class DtoLegacyWorkspace extends LightningElement {
         this.detailError='';this.detailBusy=false;this.detailCursor=null;this.detailNext=null;this.detailBack=[];
     }
     get snapshotCollecting(){return this.snapshotInfo?.state==='Collecting';}
-    get canCapture(){return !!this.snapshotInfo&&['NotArchived','Paused','Collecting'].includes(this.snapshotInfo.state);}
+    get canCapture(){return this.detailOwned&&!!this.snapshotInfo&&['NotArchived','Paused','Collecting'].includes(this.snapshotInfo.state);}
     get canReadHistorical(){return this.snapshotInfo?.state==='Complete';}
     get snapshotText(){const s=this.snapshotInfo;if(!s)return '—';const labels={NotArchived:'Não capturada',Collecting:'Capturando',Paused:'Pausada',Incomplete:'Incompleta',Complete:'Capturada'};return (labels[s.state]||s.state)+' · '+s.count+' componentes · '+s.pages+' páginas';}
     get storageText(){const s=this.snapshotInfo;if(!s)return '—';const bytes=s.visibleBytes;const size=bytes==null?'Tamanho indisponível':bytes<1024?bytes+' B':bytes<1048576?(bytes/1024).toFixed(2)+' KiB':(bytes/1048576).toFixed(2)+' MiB';return size+' · '+(s.visibleFiles??'—')+' / '+s.fileCount+' arquivos acessíveis'+(s.sizeComplete?'':' · inventário parcial');}

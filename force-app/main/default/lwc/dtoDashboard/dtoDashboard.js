@@ -8,7 +8,7 @@ const fmt=n=>n==null?'—':Number(n).toFixed(1);
 export default class DtoDashboard extends LightningElement{
     _recordId;generation=0;busy=false;error='';rows=[];ready=false;asOf;fromTime;scanned=0;page=0;
     scope='branch';days='30';target='all';phase='all';state='all';level='all';search='';
-    scopeOptions=[opt('Branch atual','branch'),opt('Minhas execuções em Branches acessíveis','all')];
+    scopeOptions=[opt('Branch atual','branch'),opt('Execuções em Branches acessíveis','all')];
     periodOptions=[7,30,90,180,365,730].map(n=>opt(n+' dias',String(n)));
     phaseOptions=[ALL,...['Pre-Deployment','Post-Deployment','Standalone','Não informado'].map(v=>opt(v,v))];
     levelOptions=[ALL,opt('RunLocalTests','RunLocalTests'),opt('RunSpecifiedTests','RunSpecifiedTests'),opt('Não informado','Não informado')];
@@ -83,7 +83,7 @@ export default class DtoDashboard extends LightningElement{
     }
     exportIndicators(){
         if(this.exportDisabled)return;
-        const payload={schema:1,source:'DTO',scope:this.scope,fromTime:this.fromTime,asOf:this.asOf,filters:{target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,targets:this.targetBreakdown,trend:dailyTrend(this.filtered),notes:'Execuções próprias em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
+        const payload={schema:1,source:'DTO',scope:this.scope,fromTime:this.fromTime,asOf:this.asOf,filters:{target:this.target,phase:this.phase,state:this.state,level:this.level,search:this.search},metrics:this.metrics,targets:this.targetBreakdown,trend:dailyTrend(this.filtered),notes:'Histórico de execuções em Branches acessíveis; aprovação e métodos somente confirmados; tempo de orquestração, não remoto; coleta solicitada não equivale a cobertura obtida; vínculos distintos, não total de deployments.'};
         this.save('DTO-indicadores.json',JSON.stringify(payload,null,2),'application/json');
     }
     save(name,content,mime){try{download(this.template.querySelector('a[data-download]'),name,content,mime);}catch(e){this.error='Não foi possível gerar o arquivo.';}}

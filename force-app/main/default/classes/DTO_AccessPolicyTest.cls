@@ -194,6 +194,103 @@ private with sharing class DTO_AccessPolicyTest {
             requireDenied(branch.Id,runId,hash);
         }
     }
+    @IsTest(SeeAllData=true) static void stage03SharedHistoryAndPrivateArchive() {
+        Id profileId=ordinaryProfile();
+        String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
+        User a=fixture('r',profileId,unique),b=fixture('s',profileId,unique);
+        insert as system new List<User>{a,b};
+        Id operator=permission('DTO_Test_Operator'),regression=permission('DTO_Test_Regression');
+        PermissionSet access=new PermissionSet(Name='DTOHistory'+unique,Label='DTO synthetic history Branch');
+        insert as system access;
+        insert as system new ObjectPermissions(ParentId=access.Id,SObjectType='Flosum__Branch__c',PermissionsRead=true);
+        List<PermissionSetAssignment> grants=new List<PermissionSetAssignment>{
+            new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=operator),
+            new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=operator),
+            new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=regression),
+            new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=regression),
+            new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=access.Id),
+            new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=access.Id)
+        };
+        insert as system grants;
+        List<Flosum__Branch__c> branches=[SELECT Id FROM Flosum__Branch__c WITH SYSTEM_MODE ORDER BY Id LIMIT 2];
+        System.assertEquals(2,branches.size(),'SHARED_TWO_BRANCHES');
+        Id branch=branches[0].Id,other=branches[1].Id;
+        User adminActor=new User(Id=UserInfo.getUserId());
+        grantIfNeeded(a,branch,adminActor);grantIfNeeded(b,branch,adminActor);
+        Id runId,legacyId,activeId,otherId;
+        System.runAs(a){
+            DTO_TestExecution__c run=new DTO_TestExecution__c(Branch__c=branch,State__c='Passed',MethodsEnqueued__c=1,MethodsCompleted__c=1,MethodsFailed__c=0);
+            DTO_TestExecution__c legacy=new DTO_TestExecution__c(Branch__c=branch,State__c='Passed',MethodsEnqueued__c=1,MethodsCompleted__c=1,MethodsFailed__c=0);
+            DTO_TestExecution__c active=new DTO_TestExecution__c(Branch__c=branch,State__c='Requested');
+            DTO_TestExecution__c unrelated=new DTO_TestExecution__c(Branch__c=other,State__c='Passed');
+            insert as system new List<DTO_TestExecution__c>{run,legacy,active,unrelated};
+            runId=run.Id;legacyId=legacy.Id;activeId=active.Id;otherId=unrelated.Id;
+            List<Map<String,Object>> items=new List<Map<String,Object>>{new Map<String,Object>{'id'=>'fixture1','className'=>'SyntheticTest','methodName'=>'testShared','outcome'=>'Pass','message'=>'synthetic message'}};
+            Map<String,Object> page=new Map<String,Object>{'items'=>items,'remoteMethods'=>1,'nextCursor'=>null};
+            Map<String,Object> methods=new Map<String,Object>{'schema'=>1,'state'=>'Collecting','pages'=>new List<Object>(),'count'=>0};
+            DTO_ResultArchive.appendPage(run,methods,page,null);
+            run.SnapshotManifest__c=JSON.serialize(methods);
+            Map<String,Object> coverage=new Map<String,Object>{'schema'=>1,'state'=>'Collecting','pages'=>new List<Object>(),'count'=>0};
+            DTO_CoverageArchive.append(run,coverage,new Map<String,Object>{'items'=>new List<Map<String,Object>>{new Map<String,Object>{'id'=>'coverage1','name'=>'Synthetic','covered'=>1,'uncovered'=>0}},'nextCursor'=>null,'source'=>'ApexCodeCoverageAggregate','capturedAt'=>System.now()},null);
+            run.CoverageManifest__c=JSON.serialize(coverage);
+            update as system run;
+            // Legacy fixture deliberately created with an old private manifest.
+            Blob data=Blob.valueOf(JSON.serialize(page));
+            ContentVersion cv=new ContentVersion(Title='DTO synthetic legacy',PathOnClient='fixture.json',VersionData=data);
+            insert as user cv;
+            legacy.SnapshotManifest__c=JSON.serialize(new Map<String,Object>{'schema'=>1,'state'=>'Complete','count'=>1,
+                'pages'=>new List<Object>{new Map<String,Object>{'version'=>String.valueOf(cv.Id),'sha256'=>EncodingUtil.convertToHex(Crypto.generateDigest('SHA-256',data)),'cursor'=>null,'next'=>null,'count'=>1}}});
+            update as system legacy;
+            System.assertEquals(1,DTO_SharedArchive.pending(legacy.SnapshotManifest__c));
+        }
+        System.runAs(b){
+            System.assertEquals(0,[SELECT COUNT() FROM DTO_TestExecution__c WHERE Id=:runId WITH USER_MODE]);
+            Map<String,Object> summary=DTO_ExecutionController.appDetailSummary(branch,runId);
+            System.assertEquals(runId,summary.get('id'));System.assertEquals(false,summary.get('isOwner'));
+            System.assertEquals(1,((List<Map<String,Object>>)DTO_ExecutionController.appMethodIndex(branch,runId,0).get('items')).size());
+            System.assertEquals('synthetic message',DTO_ExecutionController.appMethodDetail(branch,runId,null,'fixture1').get('message'));
+            System.assertEquals(1,((List<Object>)DTO_ExecutionController.appCoverageIndex(branch,runId,0).get('items')).size());
+            System.assertEquals(1,((List<Object>)DTO_ExecutionController.historicalCoveragePage(branch,runId,null).get('items')).size());
+            Set<Id> listed=new Map<Id,DTO_TestExecution__c>(DTO_ExecutionController.listExecutions(branch)).keySet();
+            System.assert(listed.contains(runId));System.assert(!listed.contains(activeId));System.assert(!listed.contains(otherId));
+            Map<String,Object> history=DTO_ExecutionController.dashboardPage(branch,false,30,null,null);
+            Boolean found=false;
+            for(Map<String,Object> row:(List<Map<String,Object>>)history.get('items'))if(row.get('id')==runId)found=true;
+            System.assert(found,'SHARED_HISTORY_ENDPOINT');
+            System.assertNotEquals(null,DTO_ExecutionController.appHistoryPage(7,null,null).get('items'));
+            Boolean denied=false;
+            try{DTO_ExecutionController.appMethodIndex(branch,legacyId,0);}catch(Exception e){denied=true;}
+            System.assert(denied,'LEGACY_FILE_PRIVATE');
+            denied=false;
+            try{DTO_ExecutionController.migrateHistoricalArchive(branch,legacyId);}catch(Exception e){denied=true;}
+            System.assert(denied,'LEGACY_MIGRATION_OWNER_ONLY');
+            denied=false;
+            try{DTO_ExecutionController.appDetailSummary(branch,otherId);}catch(Exception e){denied=true;}
+            System.assert(denied,'CROSS_BRANCH_ID_DENIED');
+            denied=false;
+            try{DTO_ExecutionController.archiveExecution(branch,runId);}catch(Exception e){denied=true;}
+            System.assert(denied,'ARCHIVE_OWNER_ONLY');
+            denied=false;
+            try{DTO_ExecutionController.branchLiveProgress(branch,runId);}catch(Exception e){denied=true;}
+            System.assert(denied,'REMOTE_OWNER_ONLY');
+        }
+        System.runAs(a){System.assertEquals(true,DTO_ExecutionController.migrateHistoricalArchive(branch,legacyId).get('complete'));}
+        System.runAs(b){System.assertEquals(1,((List<Map<String,Object>>)DTO_ExecutionController.appMethodIndex(branch,legacyId,0).get('items')).size());}
+        PermissionSetAssignment revoked=grants[1];
+        System.runAs(adminActor){delete as system revoked;}
+        System.runAs(b){
+            System.assertEquals(false,DTO_AccessPolicy.canOperate());
+            Boolean denied=false;
+            try{DTO_ExecutionController.appDetailSummary(branch,runId);}catch(Exception e){denied=true;}
+            System.assert(denied,'REVOKED_DETAIL');
+            denied=false;
+            try{DTO_ExecutionController.appHistoryPage(30,null,null);}catch(Exception e){denied=true;}
+            System.assert(denied,'REVOKED_HISTORY');
+            denied=false;
+            try{DTO_ExecutionController.appMethodIndex(branch,runId,0);}catch(Exception e){denied=true;}
+            System.assert(denied,'REVOKED_ARCHIVE');
+        }
+    }
     @IsTest static void stage02WrongIdsAndMissingCapability() {
         Id bogus=Id.valueOf(Flosum__Branch__c.SObjectType.getDescribe().getKeyPrefix()+'000000000001');
         User actor=fixture('n',ordinaryProfile(),EncodingUtil.convertToHex(Crypto.generateAesKey(128)));
