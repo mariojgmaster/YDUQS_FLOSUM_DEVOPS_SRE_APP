@@ -132,4 +132,52 @@ private class DTO_ResultArchiveTest {
         System.assertEquals(total,DTO_ResultArchive.status(r).get('count'));
         System.assert(DTO_ResultArchive.isComplete(r));
     }
+
+    @IsTest static void actualArchiveAcceptsMoreRowsThanSummaryAndReconciles(){
+        DTO_TestExecution__c r=run(1);r.State__c='CompletedUnverified';r.MethodsEnqueued__c=3;r.MethodsFailed__c=0;
+        Map<String,Object> m=manifest();
+        m.put('reconciliationVersion',2);m.put('planned',3);m.put('originalCompleted',1);m.put('originalFailed',0);m.put('localAuditedPages',0);
+        Map<String,Object> first=page(2,null,'cursor1');first.put('remoteMethods',1);
+        DTO_ResultArchive.appendPage(r,m,first,null);
+        Map<String,Object> last=page(1,'cursor1',null);last.put('remoteMethods',1);
+        ((List<Map<String,Object>>)last.get('items'))[0].put('id','last');
+        DTO_ResultArchive.appendPage(r,m,last,'cursor1');
+        System.assertEquals('Collecting',m.get('state'));
+        System.assertEquals('methodsAudit',m.get('phase'));
+        System.assertEquals(3,m.get('count'));
+        Map<String,Object> summary=new Map<String,Object>{'Status'=>'Completed','MethodsEnqueued'=>3,'MethodsCompleted'=>1,'MethodsFailed'=>0};
+        List<Object> records=new List<Object>();
+        for(String id:new List<String>{'row0','cursor1','last'})records.add(new Map<String,Object>{
+            'Id'=>id,'ApexClassId'=>'class1','MethodName'=>'method'+records.size(),'Outcome'=>'Pass'});
+        DTO_ResultArchive.consumeEvidence(r,m,new Map<String,Object>{'items'=>records,'more'=>false,'summary'=>summary},false);
+        System.assertEquals('setupAudit',m.get('phase'));
+        DTO_ResultArchive.consumeEvidence(r,m,new Map<String,Object>{'items'=>new List<Object>(),'more'=>false,'summary'=>summary},true);
+        System.assertEquals('Passed',r.State__c);
+        System.assertEquals(3,r.MethodsCompleted__c);
+        System.assertEquals('Complete',m.get('state'));
+        r.SnapshotManifest__c=JSON.serialize(m);update as system r;
+        System.assertEquals(3,DTO_ResultArchive.status(r).get('count'));
+        System.assertEquals(1,DTO_ResultArchive.status(r).get('remoteCompleted'));
+        System.assertEquals(2,DTO_ResultArchive.status(r).get('pages'));
+    }
+
+    @IsTest static void archivesPage120OfSixThousandWithoutSummaryCeiling(){
+        DTO_TestExecution__c r=run(5800);r.MethodsEnqueued__c=6000;r.MethodsFailed__c=0;
+        Map<String,Object> m=manifest();
+        m.put('reconciliationVersion',2);m.put('planned',6000);m.put('count',5950);
+        m.put('cursor','previous');m.put('localAuditedPages',119);
+        Map<String,Object> localEvidence=DTO_ResultReconciler.emptyEvidence();
+        localEvidence.put('count',5950);localEvidence.put('passed',5950);m.put('localEvidence',localEvidence);
+        List<Object> refs=(List<Object>)m.get('pages');
+        // The previous 119 transactions have already persisted their pages.
+        for(Integer i=0;i<119;i++)refs.add(new Map<String,Object>{'count'=>50});
+        Map<String,Object> finalPage=page(50,'previous',null);finalPage.put('remoteMethods',5800);
+        DTO_ResultArchive.appendPage(r,m,finalPage,'previous');
+        System.assertEquals(120,refs.size());
+        System.assertEquals(6000,m.get('count'));
+        System.assertEquals(120,m.get('localAuditedPages'));
+        System.assertEquals(6000,((Map<String,Object>)m.get('localEvidence')).get('count'));
+        System.assertEquals('methodsAudit',m.get('phase'));
+        System.assertEquals('Collecting',m.get('state'));
+    }
 }

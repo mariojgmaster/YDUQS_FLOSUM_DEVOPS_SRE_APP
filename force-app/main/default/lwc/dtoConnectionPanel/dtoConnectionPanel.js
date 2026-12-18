@@ -237,19 +237,20 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get summaryFailureClass(){return safeCount(this.run?.failed)>0?'value red':safeCount(this.run?.failed)===0?'value green':'value';}
     get archiveProblem(){return this.isTerminal&&ARCHIVE_ISSUES.has(this.run?.methodState);}
     get coverageProblem(){return this.isTerminal&&this.run?.coverageRequested!==false&&ARCHIVE_ISSUES.has(this.run?.coverageState);}
-    get statusSpinning(){return ['Requested','Queued','Running'].includes(this.run?.state);}
+    get reconciling(){return this.run?.state==='CompletedUnverified'&&['NotArchived','Collecting'].includes(this.run?.methodState);}
+    get statusSpinning(){return this.reconciling||['Requested','Queued','Running'].includes(this.run?.state);}
     get statusMarker(){return this.run?.state==='Passed'?'✓':['Failed','OperationalError','Aborted'].includes(this.run?.state)?'×':'!';}
     get runTitle(){return this.run?.name||'Execução DTO';}
-    get stateLabel(){if(this.remoteFinished)return 'Finalizando';if(this.liveActive&&this.live?.remoteState==='Processing')return 'Running';return STATE_LABELS[this.run?.state]||'Estado não confirmado';}
+    get stateLabel(){if(this.reconciling)return 'Reconciliando';if(this.remoteFinished)return 'Finalizando';if(this.liveActive&&this.live?.remoteState==='Processing')return 'Running';return STATE_LABELS[this.run?.state]||'Estado não confirmado';}
     get stateClass(){return this.run?.state==='Passed'?'status green':['Failed','OperationalError','Aborted'].includes(this.run?.state)?'status red':this.statusSpinning?'status blue':'status amber';}
     get isPending(){return PENDING.has(this.run?.state);}
     get isTerminal(){return TERMINAL.has(this.run?.state);}
     get collecting(){return this.run?.methodState==='Collecting'||this.run?.coverageState==='Collecting';}
-    get canDismiss(){return this.isTerminal&&!this.collecting&&!this.loadingState;}
+    get canDismiss(){return this.isTerminal&&!this.collecting&&!this.reconciling&&!this.loadingState;}
     get canResume(){return this.run?.state==='MonitoringPaused'&&!this.submitting;}
     get canRecover(){return !this.submitting&&!this.abortInFlight&&(this.run?.monitorStalled===true||
         (this.isTerminal&&this.run?.state!=='OperationalError'&&(
-            (safeCount(this.run?.completed)>0&&['NotArchived','Paused','Failed'].includes(this.run?.methodState))||
+            ((this.run?.archiveRecoverable===true||safeCount(this.run?.completed)>0)&&['NotArchived','Paused','Failed'].includes(this.run?.methodState))||
             (this.run?.methodState==='Complete'&&this.run?.coverageRequested===true&&['NotArchived','Paused','Failed'].includes(this.run?.coverageState)))));}
     get canAbort(){return this.run?.canAbort===true&&!this.remoteFinished&&!this.run?.abortRequested&&
         this.abortSentId!==this.run?.id&&!this.abortInFlight&&!this.submitting;}
@@ -257,6 +258,8 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get abortPending(){return this.isPending&&(this.run?.abortRequested===true||this.abortSentId===this.run?.id);}
     get abortText(){return this.run?.abortExhausted?'Abort não confirmado pelo target; o monitoramento continua.':'Abort solicitado · aguardando confirmação do target.';}
     get diagnosticText(){
+        if(this.reconciling)return this.run?.archiveMessage||'Job remoto encerrado. Conferindo resultados individuais.';
+        if(this.run?.reconciliationReason||this.run?.archiveMessage&&['Paused','Incomplete'].includes(this.run?.methodState))return this.run?.archiveMessage||'';
         if(this.run?.state==='CompletedUnverified'){
             const errors=safeCount(this.run?.remoteErrors)||0;
             const queue=this.run?.queueStatusSample;
@@ -275,7 +278,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get hasDiagnostic(){return !!this.diagnosticText;}
     async recoverIfStalled(g){
         const id=this.run?.id;
-        if(!id||!this.run?.monitorStalled||this.submitting||this.abortInFlight)return;
+        if(!id||!(this.run?.monitorStalled||this.isTerminal&&this.run?.archiveRecoverable===true)||this.submitting||this.abortInFlight)return;
         if(this.lastRecoveryId===id&&Date.now()-this.lastRecoveryAt<60000)return;
         this.lastRecoveryId=id;this.lastRecoveryAt=Date.now();
         try{await recoverExecution({branchId:this.recordId,executionId:id,manual:false});}
@@ -328,7 +331,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         const processing=remote==='Processing'||(!remote&&state==='Running'),queued=!this.remoteFinished&&!processing&&['Requested','Queued'].includes(state),paused=['MonitoringPaused','UnknownSubmission','CompletedUnverified'].includes(state);
         const remoteFailed=remote==='Failed'||remote==='Aborted'||safeCount(this.progressData.failed)>0;
         const apexMark=this.remoteFinished?(remoteFailed?'failed':known&&this.progressPercent===100&&safeCount(this.progressData.failed)===0?'done':'paused'):queued?'wait':processing?'running':paused?'paused':state==='Passed'?'done':['Failed','Aborted','OperationalError'].includes(state)?'failed':'wait';
-        let apexText=queued?(known?this.progressText+' · aguardando capacidade do target':'Aguardando capacidade do target'):state==='UnknownSubmission'?'Envio sem confirmação — não repetir':state==='CompletedUnverified'?'Resultado remoto não confirmado · '+this.progressText:state==='MonitoringPaused'?'Último progresso confirmado: '+this.progressText+' · monitoramento pausado':this.progressText;
+        let apexText=queued?(known?this.progressText+' · aguardando capacidade do target':'Aguardando capacidade do target'):state==='UnknownSubmission'?'Envio sem confirmação — não repetir':state==='CompletedUnverified'?(this.reconciling?'Job remoto encerrado; conferindo métodos':'Resultado remoto não confirmado · '+this.progressText):state==='MonitoringPaused'?'Último progresso confirmado: '+this.progressText+' · monitoramento pausado':this.progressText;
         if((processing||this.remoteFinished||['Passed','Failed'].includes(state))&&safeCount(this.progressData.failed)!==null)apexText+=' · '+this.failedText+' falhas';
         if(this.remoteElapsedText)apexText+=' · '+this.remoteElapsedText+(this.remoteDurationMs!==null?' (tempo remoto)':' (decorrido no target)');
         if(this.remoteFinished)apexText+=' · job remoto encerrado; aguardando registro local';
@@ -336,7 +339,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         if(['Aborted','OperationalError'].includes(state))apexText=this.stateLabel+' · '+apexText;
         const archiveMark=(s)=>s==='Complete'?'done':s==='Collecting'?'running':s==='Paused'?'paused':ARCHIVE_ISSUES.has(s)&&this.isTerminal?'failed':'wait';
         const methodMark=archiveMark(r.methodState),covMark=r.coverageRequested===false&&r.coverageState==='NotArchived'?'skip':archiveMark(r.coverageState);
-        const methodText=methodMark==='done'?'Manifesto completo · resultados arquivados':methodMark==='running'?'Gravando páginas de resultados…':methodMark==='wait'?(this.isTerminal||this.remoteFinished?'Aguardando arquivamento':'Aguardando execução'):this.methodLabel+' · consulte os detalhes';
+        const methodText=methodMark==='done'?'Manifesto completo · resultados arquivados':methodMark==='running'?(r.archiveMessage||'Gravando páginas de resultados…'):methodMark==='wait'?(this.isTerminal||this.remoteFinished?'Aguardando arquivamento':'Aguardando execução'):r.archiveMessage||this.methodLabel+' · consulte os detalhes';
         const covText=covMark==='skip'?'Não solicitada':covMark==='done'?'Manifesto completo · cobertura capturada':covMark==='running'?'Consultando cobertura agregada…':covMark==='wait'?'Aguardando arquivamento':this.coverageLabel+' · consulte os detalhes';
         return [makeStep('connection','Conexão com o target','done',this.targetText+' · target da solicitação'),makeStep('request','Solicitação registrada',state==='UnknownSubmission'?'paused':'done',this.runTitle+' · '+this.submissionLabel),makeStep('apex','Execução Apex',apexMark,apexText,known?this.progressPercent:null),makeStep('methods','Arquivamento dos resultados',methodMark,methodText),makeStep('coverage','Captura de Code Coverage',covMark,covText)];
     }

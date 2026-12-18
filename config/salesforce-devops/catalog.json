@@ -979,6 +979,46 @@
         "dtoSettings",
         "dtoTargets"
       ]
+    },
+    "dto-102-reconciliation": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-102-reconciliation.xml",
+      "allowed_types": [
+        "ApexClass",
+        "LightningComponentBundle"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_CoverageArchiveTest",
+        "DTO_ResultArchiveTest",
+        "DTO_DeploymentEvidenceTest",
+        "DTO_AccessPolicyTest",
+        "DTO_DashboardServiceTest",
+        "DTO_TestRunnerTest",
+        "DTO_SnapshotPageStoreTest",
+        "DTO_RecoveryTest",
+        "DTO_ResultReconcilerTest"
+      ],
+      "regression_lwc_bundles": [
+        "dtoAnalysisData",
+        "dtoAnalysisWorkspace",
+        "dtoComparisons",
+        "dtoConnectionPanel",
+        "dtoCoverage",
+        "dtoDashboard",
+        "dtoExecutionWorkspace",
+        "dtoExecutions",
+        "dtoLegacyWorkspace",
+        "dtoOverview",
+        "dtoRecordLookup",
+        "dtoReportUtils",
+        "dtoReports",
+        "dtoSettings",
+        "dtoTargets"
+      ]
     }
   }
 }

@@ -93,7 +93,7 @@ private class DTO_TestRunnerTest {
         mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Processing","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
         System.assert(DTO_TestRunner.advance(run)); System.assertEquals('Running',run.State__c);
         mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":2,"MethodsFailed":0}]}');
-        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('Passed',run.State__c);
+        System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('CompletedUnverified',run.State__c);
         System.assertEquals(null,run.ActiveKey__c);
     }
     @IsTest static void distinguishesFailureAndIncompleteCounts() {
@@ -232,7 +232,7 @@ private class DTO_TestRunnerTest {
         System.assert(DTO_TestRunner.advance(run));
         System.assertEquals(1,DTO_TestRunner.pollDelay(run));
         remote.summary='{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":3258,"MethodsCompleted":3258,"MethodsFailed":0}]}';
-        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Passed',run.State__c);
+        System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('CompletedUnverified',run.State__c);
         System.assertEquals(0,remote.posts);
     }
     @IsTest static void abortDoesNotInventTerminalStateAndOnlyTouchesKnownJob(){

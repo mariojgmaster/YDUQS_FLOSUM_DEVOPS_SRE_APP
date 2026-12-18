@@ -64,7 +64,7 @@ public with sharing class DTO_Recovery implements Schedulable {
             return recoverKnown(run,manual);
         }
         if(!TERMINAL.contains(run.State__c))return false;
-        if(run.MethodsCompleted__c!=null&&run.MethodsCompleted__c>0&&
+        if(DTO_TestRunner.autoArchiveEligibleForRecovery(run.State__c,run.RemoteJobId__c,run.MethodsCompleted__c)&&
             DTO_ResultArchive.recover(run.Id,manual))return true;
         if((run.CollectCoverage__c==true&&DTO_ResultArchive.isComplete(run))||
             (!String.isBlank(run.CoverageManifest__c)&&DTO_CoverageArchive.needsRecovery(run)))
@@ -195,10 +195,10 @@ public with sharing class DTO_Recovery implements Schedulable {
                     Id candidateId=run.Id;
                     // Read large manifests one record at a time, not 30 full manifests in heap.
                     DTO_TestExecution__c archived=[
-                        SELECT Id,MethodsCompleted__c,SnapshotManifest__c,CoverageManifest__c,CollectCoverage__c
+                        SELECT Id,State__c,RemoteJobId__c,MethodsCompleted__c,SnapshotManifest__c,CoverageManifest__c,CollectCoverage__c
                         FROM DTO_TestExecution__c WHERE Id=:candidateId AND OwnerId=:actor WITH SYSTEM_MODE LIMIT 1
                     ];
-                    Boolean methods=archived.MethodsCompleted__c!=null&&archived.MethodsCompleted__c>0&&DTO_ResultArchive.needsRecovery(archived);
+                    Boolean methods=DTO_TestRunner.autoArchiveEligibleForRecovery(archived.State__c,archived.RemoteJobId__c,archived.MethodsCompleted__c)&&DTO_ResultArchive.needsRecovery(archived);
                     Boolean coverage=((archived.CollectCoverage__c==true&&DTO_ResultArchive.isComplete(archived))||
                         !String.isBlank(archived.CoverageManifest__c))&&DTO_CoverageArchive.needsRecovery(archived);
                     if(!methods&&!coverage)continue;

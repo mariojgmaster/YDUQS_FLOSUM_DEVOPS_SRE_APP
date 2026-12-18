@@ -70,7 +70,10 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
 
     @TestVisible private static Boolean autoArchiveEligible(String state,String remoteJob,Decimal methods,Id branchId) {
         Set<String> terminalStates=new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'};
-        return terminalStates.contains(state) && branchId!=null && validRemoteJob(remoteJob) && methods!=null && methods>0;
+        return terminalStates.contains(state) && branchId!=null && validRemoteJob(remoteJob) && (state!='Passed'||(methods!=null&&methods>0));
+    }
+    public static Boolean autoArchiveEligibleForRecovery(String state,String job,Decimal methods){
+        return validRemoteJob(job)&&(state!='Passed'||(methods!=null&&methods>0));
     }
     @TestVisible private static Boolean tryEnqueueArchive(Id runId) {
         if (Limits.getQueueableJobs()>=Limits.getLimitQueueableJobs()) return false;
@@ -165,7 +168,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
                 } else if (run.MethodsEnqueued__c != null && run.MethodsEnqueued__c > 0 &&
                     run.MethodsCompleted__c == run.MethodsEnqueued__c && run.MethodsFailed__c == 0 &&
                     (classesEnqueued==null||classesCompleted==classesEnqueued)) {
-                    finish(run, 'Passed', 'Execução remota concluída sem falhas.');
+                    finish(run, 'CompletedUnverified', 'Job remoto encerrado; aguardando verificação dos resultados individuais.');
                 } else {
                     // Never promote incomplete counters. Allow delayed Tooling summary updates.
                     Integer samples=DTO_Recovery.number(data,'terminalSamples')+1;
@@ -181,7 +184,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
                         ' '+String.valueOf(run.MethodsEnqueued__c-run.MethodsCompleted__c)+' métodos não contabilizados.':'';
                     diagnoseQueue(run,data);
                     DTO_Recovery.saveControl(run,data);
-                    finish(run, 'CompletedUnverified', 'Execução encerrada; contagens não comprovam aprovação.'+missing);
+                    finish(run, 'CompletedUnverified', 'Job remoto encerrado; conferência individual necessária.'+missing);
                 }
                 return false;
             }
