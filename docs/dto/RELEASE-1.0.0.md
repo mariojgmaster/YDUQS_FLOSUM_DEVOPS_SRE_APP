@@ -22,4 +22,4 @@ O gate anterior de fixture restrita foi formalmente revisto pelo usuário: Branc
 - AppExchange/managed package e produção não fazem parte desta entrega.
 
 ## Pós-implantação
-Comparação #445 iniciada; resultado a registrar ao concluir. Homologação manual recomendada com dois usuários em uma mesma Branch, inclusive migração de execução anterior.
+[Comparação #445](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50215561729): 16 membros, sete arquivos diferentes após normalização, atribuição completa; `dtoDashboard` e `dtoOverview` classificados como diferenças de whitespace no JS (não implicam equivalência semântica). Cinco classes Apex apresentam diferença normalizada ainda sem classificação específica; deploy e testes aprovados não atestam igualdade byte a byte. Diagnóstico complementar de Apex preparado sem expor fonte recuperada. Homologação manual recomendada com dois usuários em uma mesma Branch, inclusive migração de execução anterior.
