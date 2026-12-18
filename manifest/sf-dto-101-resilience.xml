@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>DTO_AccessPolicyTest</members>
+        <members>DTO_CoverageArchive</members>
+        <members>DTO_CoverageArchiveTest</members>
+        <members>DTO_DeploymentEvidenceTest</members>
+        <members>DTO_ExecutionController</members>
+        <members>DTO_ExecutionControllerTest</members>
+        <members>DTO_Recovery</members>
+        <members>DTO_RecoveryTest</members>
+        <members>DTO_ResultArchive</members>
+        <members>DTO_ResultArchiveTest</members>
+        <members>DTO_TestRunner</members>
+        <members>DTO_TestRunnerTest</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>DTO_TestExecution__c.MonitorData__c</members>
+        <members>DTO_TestExecution__c.MonitorJobId__c</members>
+        <name>CustomField</name>
+    </types>
+    <types>
+        <members>dtoConnectionPanel</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <version>67.0</version>
+</Package>

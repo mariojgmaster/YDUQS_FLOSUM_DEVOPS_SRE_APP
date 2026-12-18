@@ -4,7 +4,10 @@
             <header class="head">
                 <div class="titlegroup"><lightning-icon icon-name="utility:lightning" alternative-text="" size="small"></lightning-icon><h2>DevOps Test Orchestrator</h2></div>
                 <div class="actions">
-                    <template lwc:if={showRunHeader}><lightning-button label="Dispensar" onclick={dismiss} disabled={dismissDisabled}></lightning-button></template>
+                    <template lwc:if={showRunHeader}>
+                        <template lwc:if={canAbort}><lightning-button label="Abort" variant="destructive-text" onclick={openAbort}></lightning-button></template>
+                        <lightning-button label="Dispensar" onclick={dismiss} disabled={dismissDisabled}></lightning-button>
+                    </template>
                     <template lwc:else>
                         <template lwc:if={showLastRun}><lightning-button label="Última execução" variant="base" onclick={openLastRun}></lightning-button></template>
                         <lightning-button label={expandLabel} onclick={toggleExpanded} disabled={submitting} aria-expanded={expanded}></lightning-button>
@@ -38,6 +41,14 @@
             <template lwc:if={showRun}>
                 <section class="section summary" aria-label="Acompanhamento da execução" aria-live="polite">
                     <div class="head summary-header"><div><h3>{scopeText}</h3><p class="muted">{targetText} · {phaseText} · {runTitle}</p></div><span class={stateClass}><template lwc:if={statusSpinning}><span class="spin" aria-hidden="true"></span></template><template lwc:else><span class="status-mark" aria-hidden="true">{statusMarker}</span></template>{stateLabel}</span></div>
+                    <template lwc:if={showAbortConfirm}>
+                        <div class="notice error" role="alert">
+                            <p>Solicitar a interrupção deste job no target? Testes já concluídos serão preservados.</p>
+                            <div class="actions"><lightning-button label="Cancelar" variant="neutral" onclick={cancelAbort}></lightning-button><lightning-button label="Confirmar Abort" variant="destructive" onclick={confirmAbort}></lightning-button></div>
+                        </div>
+                    </template>
+                    <template lwc:if={abortPending}><p class="muted" role="status">{abortText}</p></template>
+                    <template lwc:if={hasDiagnostic}><p class="muted" role="status">{diagnosticText}</p></template>
                     <template lwc:if={showCompact}>
                         <div class="kpis">
                             <div class="kpi"><span class="muted">Métodos</span><strong class="value">{completedText}</strong></div>
@@ -59,6 +70,7 @@
                     <template lwc:if={multiplePending}><p class="muted">{pendingText}</p></template>
                     <div class="tail actions">
                         <template lwc:if={canResume}><lightning-button label="Retomar monitoramento" onclick={resume}></lightning-button></template>
+                        <template lwc:elseif={canRecover}><lightning-button label="Recuperar execução" onclick={recover}></lightning-button></template>
                         <template lwc:if={detailLinkAvailable}><a href={detailsHref} target="_blank" rel="noopener noreferrer">Ver detalhes da execução ↗</a></template>
                     </div>
                     <template lwc:if={storageWarning}><p class="muted">Preferência de dispensa disponível apenas nesta sessão.</p></template>

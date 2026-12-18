@@ -46,7 +46,8 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
     }
     public static Boolean isComplete(DTO_TestExecution__c run){return state(manifest(run))=='Complete';}
     public static Map<String,Object> begin(Id id){return begin(id,false);}
-    public static Map<String,Object> begin(Id id,Boolean autoCoverage){
+    public static Map<String,Object> begin(Id id,Boolean autoCoverage){return start(id,autoCoverage,false);}
+    private static Map<String,Object> start(Id id,Boolean autoCoverage,Boolean automaticRecovery){
         DTO_TestExecution__c run=owned(id,true);
         Map<String,Object> m=manifest(run);
         if(state(m)=='Complete'||state(m)=='Incomplete') return status(run);
@@ -57,12 +58,33 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                 if(!jobs.isEmpty() && isRunningJob(jobs[0].Status)) return status(run);
             }
         }
-        if(String.isBlank(run.RemoteJobId__c)||run.MethodsCompleted__c==null) throw new ArchiveException('Resultado remoto não confirmado.');
+        if(!(new Set<String>{'Passed','Failed','Aborted','CompletedUnverified'}).contains(run.State__c)||
+            String.isBlank(run.RemoteJobId__c)||run.MethodsCompleted__c==null) throw new ArchiveException('Resultado remoto não confirmado.');
         if(autoCoverage==true)m.put('autoCoverage',true);
+        m.put('recoveryAttempts',automaticRecovery?n(m.get('recoveryAttempts'))+1:0);
         enqueue(run,m);
         m.put('state','Collecting');m.put('message','Coleta solicitada.');
         save(run,m);
         return status(run);
+    }
+    public static Boolean needsRecovery(DTO_TestExecution__c run){
+        Map<String,Object> m=manifest(run);
+        return state(m)=='NotArchived'||state(m)=='Collecting'||
+            (state(m)=='Paused'&&n(m.get('recoveryAttempts'))<3);
+    }
+    public static Boolean recover(Id id,Boolean manual){
+        DTO_TestExecution__c run=owned(id,true);
+        Map<String,Object> m=manifest(run);
+        if(state(m)=='Complete'||state(m)=='Incomplete')return false;
+        if(state(m)=='Collecting'&&DTO_Recovery.jobActive((String)m.get('job')))return false;
+        if(!manual&&n(m.get('recoveryAttempts'))>=3){
+            if(state(m)=='Collecting'){
+                m.put('state','Paused');m.put('lease',null);m.put('job',null);
+                m.put('message','Recuperação automática esgotada. Retome manualmente.');save(run,m);
+            }
+            return false;
+        }
+        return start(id,true,!manual).get('state')=='Collecting';
     }
     @TestVisible private static Boolean isRunningJob(String status){
         Set<String> activeJobs=new Set<String>{'Holding','Queued','Preparing','Processing'};
@@ -81,6 +103,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             if(!ownsLease(m,lease)||!same((String)m.get('cursor'),cursor)) return;
             sp=Database.setSavepoint();
             appendPage(current,m,page,cursor);
+            m.put('recoveryAttempts',0);
             if(state(m)=='Collecting'){
                 if(Test.isRunningTest() || (AsyncInfo.hasMaxStackDepth() && AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth())){
                     m.put('state','Paused');m.put('job',null);m.put('lease',null);m.put('message','Coleta pausada entre páginas. Retome a coleta do snapshot.');
@@ -99,7 +122,8 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                 Map<String,Object> m=manifest(current);
                 if(ownsLease(m,lease)){
                     m.put('state','Paused');m.put('job',null);m.put('lease',null);
-                    m.put('message','Coleta interrompida. Confira acesso, disponibilidade e armazenamento; retome sem repetir os testes.');
+                    m.put('lastErrorAt',System.now());m.put('lastErrorCode',e instanceof CalloutException?'CALLOUT':'ARCHIVE_INTERRUPTED');
+                    m.put('message','Coleta interrompida. Recuperação automática limitada; retome sem repetir os testes.');
                     save(current,m);
                 }
             }catch(Exception ignored){ throw new ArchiveException('Não foi possível registrar a pausa; verifique o job local antes de retomar.'); }

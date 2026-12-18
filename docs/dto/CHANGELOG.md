@@ -1,4 +1,13 @@
 # DevOps Test Orchestrator — changelog
+## v1.0.1 — candidata (validação Salesforce pendente)
+- Reconsulta terminal em até três amostras confirmadas antes de finalizar contagens divergentes; mantém CompletedUnverified quando faltar evidência de aprovação.
+- Monitoramento rastreável por ID de Queueable, retry progressivo, diagnósticos sanitizados, Finalizer e watchdog agendado por solicitante.
+- Recuperação automática e manual do job identificado, sem reenvio de POST; limite de tentativas e preservação do bloqueio de submissão ambígua.
+- Retomada de arquivamento e cobertura pelo cursor e lease existentes; páginas já confirmadas não são recriadas.
+- Abort opcional confirmado pelo usuário, limitado aos itens ativos do job remoto autorizado. O estado Aborted só é consolidado quando confirmado pelo target.
+- Revalidação do progresso terminal na interface; indicação explícita de métodos não contabilizados.
+- Testes sintéticos de volume, intermitência, reconciliação, recuperação e cancelamento; inclui a correção de portabilidade do teste de evidências publicada após a v1.0.0.
+- Sem alteração de Profiles, Permission Sets, conexões, layout ou regras de autorização DTO.
 ## v1.0.0
 - Componente Salesforce Native recolhido na Branch, formulário expansível, verificação automática de conectividade e progresso, resumo persistido e recuperação de execução.
 - Lightning App com Overview, Execuções, Comparações, Code Coverage, Relatórios, Targets e Configurações.
