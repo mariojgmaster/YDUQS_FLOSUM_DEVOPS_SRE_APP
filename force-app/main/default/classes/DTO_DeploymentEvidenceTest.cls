@@ -89,6 +89,59 @@
         System.assertEquals(true,hidden.get('unavailable'));
         System.assertEquals(false,hidden.containsKey('id'));
         try{DTO_DeploymentEvidence.associateFromLogs(pre,post,item.Id,orgId,new List<Flosum__Metadata_Log__c>());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
-        try{DTO_DeploymentEvidence.organization(new DTO_TestExecution__c(),new DTO_TestExecution__c());System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('indisponível'));}
+    }
+
+    // Unlike the evidence fixture above, organization() deliberately queries in
+    // USER_MODE. Exercise its missing-target contract with a permissioned test
+    // actor, not the deployment user's profile or pre-existing assignments.
+    @IsTest static void rejectsMissingHistoricalTargetAsAuthorizedActor(){
+        List<Profile> profiles=[
+            SELECT Id FROM Profile
+            WHERE UserLicense.Name='Salesforce' AND PermissionsViewAllData=false
+            AND PermissionsModifyAllData=false
+            AND Name IN ('Minimum Access - Salesforce','Standard User')
+            WITH SYSTEM_MODE ORDER BY Name LIMIT 1
+        ];
+        if(profiles.isEmpty()){
+            profiles=[SELECT Id FROM Profile WHERE UserLicense.Name='Salesforce'
+                AND PermissionsViewAllData=false AND PermissionsModifyAllData=false
+                WITH SYSTEM_MODE ORDER BY Name LIMIT 1];
+        }
+        System.assertEquals(1,profiles.size(),'DTO_TEST_ACTOR_PROFILE');
+        String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
+        User actor=new User(Alias='dtoev',LastName='DTO evidence test',
+            Email='dto.evidence@example.invalid',Username='dto.evidence.'+unique+'@example.invalid',
+            ProfileId=profiles[0].Id,TimeZoneSidKey='America/Sao_Paulo',
+            LocaleSidKey='en_US',EmailEncodingKey='UTF-8',LanguageLocaleKey='en_US',IsActive=true);
+        insert as system actor;
+        // The application permission set grants DTO target CRUD/FLS. Flosum
+        // access is intentionally not bundled by DTO in production.
+        PermissionSet operator=[SELECT Id FROM PermissionSet WHERE Name='DTO_Test_Operator'
+            WITH SYSTEM_MODE LIMIT 1];
+        PermissionSet nativeRead=new PermissionSet(Name='DTOEvidence'+unique,Label='DTO evidence test organization read');
+        insert as system nativeRead;
+        insert as system new ObjectPermissions(ParentId=nativeRead.Id,
+            SObjectType='Flosum__Organisation__c',PermissionsRead=true);
+        insert as system new FieldPermissions(ParentId=nativeRead.Id,
+            SObjectType='Flosum__Organisation__c',Field='Flosum__Organisation__c.Flosum__Organisation_ID__c',
+            PermissionsRead=true,PermissionsEdit=false);
+        insert as system new List<PermissionSetAssignment>{
+            new PermissionSetAssignment(AssigneeId=actor.Id,PermissionSetId=operator.Id),
+            new PermissionSetAssignment(AssigneeId=actor.Id,PermissionSetId=nativeRead.Id)
+        };
+        System.runAs(actor){
+            System.assert(DTO_TestTarget__c.SObjectType.getDescribe().isAccessible(),'DTO_TEST_TARGET_READ');
+            System.assert(DTO_TestTarget__c.Organization__c.getDescribe().isAccessible(),'DTO_TEST_TARGET_ORGANIZATION_READ');
+            System.assert(Flosum__Organisation__c.SObjectType.getDescribe().isAccessible(),'DTO_TEST_FLOSUM_ORG_READ');
+            System.assert(Flosum__Organisation__c.Flosum__Organisation_ID__c.getDescribe().isAccessible(),'DTO_TEST_FLOSUM_ORG_ID_READ');
+            Boolean rejected=false;
+            try{
+                DTO_DeploymentEvidence.organization(new DTO_TestExecution__c(),new DTO_TestExecution__c());
+            }catch(AuraHandledException e){
+                rejected=true;
+                System.assertEquals('Target histórico indisponível.',e.getMessage());
+            }
+            System.assert(rejected,'Missing target must be rejected by the application');
+        }
     }
 }
