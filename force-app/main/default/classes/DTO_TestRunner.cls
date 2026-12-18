@@ -326,11 +326,11 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         if(pages>600){data.put('abortPasses',ABORT_PASSES);DTO_Recovery.saveControl(run,data);return;}
         for(Object raw:items){
             Map<String,Object> item=(Map<String,Object>)raw;
-            String id=(String)item.get('Id'),parent=(String)item.get('ParentJobId');
-            if(!validResult(id)||id==cursor||!validRemoteJob(parent)||Id.valueOf(parent)!=Id.valueOf(run.RemoteJobId__c)||
+            String itemId=(String)item.get('Id'),parent=(String)item.get('ParentJobId');
+            if(!validResult(itemId)||itemId==cursor||!validRemoteJob(parent)||Id.valueOf(parent)!=Id.valueOf(run.RemoteJobId__c)||
                 !(new Set<String>{'Queued','Holding','Preparing','Processing'}).contains((String)item.get('Status')))
                 throw new RunnerException('Item abort fora do job.');
-            HttpRequest req=request(run,'/tooling/sobjects/ApexTestQueueItem/'+id,'PATCH');
+            HttpRequest req=request(run,'/tooling/sobjects/ApexTestQueueItem/'+itemId,'PATCH');
             req.setTimeout(10000);req.setHeader('Content-Type','application/json');
             req.setBody('{"Status":"Aborted"}');
             try{
@@ -343,7 +343,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
                 data.put('abortRejected',DTO_Recovery.number(data,'abortRejected')+1);
                 data.put('lastAbortHttp','CALLOUT');
             }
-            cursor=id;
+            cursor=itemId;
         }
         if(items.size()<ABORT_PAGE){data.put('abortPasses',passes+1);data.put('abortCursor',null);}
         else data.put('abortCursor',cursor);
