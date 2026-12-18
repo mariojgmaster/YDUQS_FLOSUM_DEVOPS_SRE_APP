@@ -47,8 +47,8 @@ private class DTO_RecoveryTest {
     }
     @IsTest static void emptyRecoverySweepAndWatchdog(){
         System.assertEquals(false,DTO_Recovery.sweep());
-        Datetime time=Datetime.newInstance(2027,1,2,3,4,5);
-        System.assertEquals('5 4 3 2 1 ? 2027',DTO_Recovery.cronFor(time));
+        Datetime scheduledAt=Datetime.newInstance(2027,1,2,3,4,5);
+        System.assertEquals('5 4 3 2 1 ? 2027',DTO_Recovery.cronFor(scheduledAt));
         System.assert(DTO_Recovery.ensureWatchdog());
         System.assertEquals(false,DTO_Recovery.jobActive(null));
         System.assertEquals(false,DTO_Recovery.recover(null,false));
