@@ -19,7 +19,7 @@ const mount=async()=>{const e=createElement('c-dto-settings',{is:DtoSettings});d
 beforeEach(()=>{jest.clearAllMocks();caps.mockResolvedValue({admin:false,operate:true,targetRead:true,organizationRead:true,branchRead:true,executionRead:true,comparisonRead:false});list.mockResolvedValue({items:[]});history.mockResolvedValue({items:[{id:'r1',branchId:'b1',branchName:'Branch 1',name:'DTO-1',state:'Passed',createdAt:'2026-12-17'}],scanned:1,asOf:'2026-12-17',fromTime:'2026-11-17',nextCursor:null});inv.mockResolvedValue([{id:'r1',available:true,methodState:'Complete',coverageState:'Complete',fileCount:2,visibleFiles:1,visibleBytes:2048,sizeComplete:false,retention:{days:90,due:false}}]);});
 afterEach(()=>{while(document.body.firstChild)document.body.removeChild(document.body.firstChild);});
 it('shows the five sections and performs no remote or inventory call on load',async()=>{
- const e=await mount();expect(e.shadowRoot.querySelectorAll('lightning-tab')).toHaveLength(5);expect(history).not.toHaveBeenCalled();expect(inv).not.toHaveBeenCalled();expect(list).not.toHaveBeenCalled();expect(e.shadowRoot.textContent).toContain('0.4.0');
+ const e=await mount();expect(e.shadowRoot.querySelectorAll('lightning-tab')).toHaveLength(5);expect(history).not.toHaveBeenCalled();expect(inv).not.toHaveBeenCalled();expect(list).not.toHaveBeenCalled();expect(e.shadowRoot.textContent).toContain('1.0.0');
 });
 it('reports partial visible inventory and prevents RM retention mutation',async()=>{
  const e=await mount();await activate(e,'storage');button(e,'Consultar inventário').click();await flush();
