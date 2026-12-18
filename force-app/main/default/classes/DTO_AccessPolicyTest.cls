@@ -348,8 +348,24 @@ private with sharing class DTO_AccessPolicyTest {
             DTO_Recovery.finishWorker(run.Id,Id.valueOf('707000000000009'),'UNHANDLED_EXCEPTION');
             DTO_Recovery.scheduleInTest=true;
             try{
-                System.assert(DTO_Recovery.ensureWatchdog(),'DTO_WATCHDOG_SCHEDULE');
-                System.assert(DTO_Recovery.ensureWatchdog(),'DTO_WATCHDOG_SINGLE_OWNER');
+                // The org may have exhausted the global scheduler pool or prohibit scheduling.
+                // Test the result instead of assuming an external capacity/permission grant.
+                Boolean scheduled=DTO_Recovery.ensureWatchdog();
+                if(scheduled){
+                    System.assert(DTO_Recovery.ensureWatchdog(),'DTO_WATCHDOG_SINGLE_OWNER');
+                    System.assertEquals(null,DTO_Recovery.watchdogFailureCode());
+                }else{
+                    System.assert(new Set<String>{'SCHEDULER_REJECTED','SCHEDULER_QUERY_UNAVAILABLE',
+                        'SCHEDULER_UNAVAILABLE'}.contains(DTO_Recovery.watchdogFailureCode()),
+                        'DTO_WATCHDOG_FALLBACK_REASON');
+                    // The running remote ID and Abort request must remain intact without a watchdog.
+                    DTO_TestExecution__c unchanged=[SELECT State__c,RemoteJobId__c,MonitorData__c,ActiveKey__c
+                        FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
+                    System.assertEquals('Running',unchanged.State__c);
+                    System.assertEquals('707000000000001',unchanged.RemoteJobId__c);
+                    System.assertEquals(true,DTO_Recovery.control(unchanged).get('abortRequested'));
+                    System.assertNotEquals(null,unchanged.ActiveKey__c);
+                }
             }finally{DTO_Recovery.scheduleInTest=false;}
             Test.stopTest();
         }
