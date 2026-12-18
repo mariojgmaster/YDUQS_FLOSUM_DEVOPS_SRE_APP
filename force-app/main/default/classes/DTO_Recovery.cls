@@ -124,21 +124,34 @@ public with sharing class DTO_Recovery implements Schedulable {
             update as system patch;
         }
     }
-    // Scheduled in the original operator's context; one recurring job per operator.
-    // A scheduled job never impersonates another owner or performs a remote callout.
-    public static Boolean ensureWatchdog(){
+    // One next-fire job per operator. Salesforce cron requires a single minute
+    // integer; a one-shot schedule avoids six permanently reserved jobs per operator.
+    public static Boolean ensureWatchdog(){return scheduleNext(null);}
+    private static Boolean scheduleNext(Id currentTrigger){
         if(Test.isRunningTest()&&!scheduleInTest)return true;
-        String name='DTO_Watchdog_'+UserInfo.getUserId();
+        String prefix='DTO_Watchdog_'+UserInfo.getUserId()+'_';
+        Set<String> names=new Set<String>{prefix+'A',prefix+'B'};
         try{
-            List<CronTrigger> existing=[SELECT Id FROM CronTrigger WHERE CronJobDetail.Name=:name AND State NOT IN ('DELETED','COMPLETE','ERROR') LIMIT 1];
-            if(!existing.isEmpty())return true;
-            System.schedule(name,'0 0,10,20,30,40,50 * * * ?',new DTO_Recovery());
+            List<CronTrigger> existing=[SELECT Id,CronJobDetail.Name FROM CronTrigger
+                WHERE CronJobDetail.Name IN :names AND State NOT IN ('DELETED','COMPLETE','ERROR')];
+            String name=prefix+'A';
+            for(CronTrigger job:existing){
+                if(job.Id!=currentTrigger)return true;
+                if(job.CronJobDetail.Name==name)name=prefix+'B';
+            }
+            Datetime nextFire=System.now().addMinutes(10);
+            System.schedule(name,cronFor(nextFire),new DTO_Recovery());
             return true;
         }catch(Exception e){return false;}
     }
+    @TestVisible private static String cronFor(Datetime nextFire){
+        // format() uses the running user's time zone, matching System.schedule.
+        return nextFire.format('s m H d M')+' ? '+nextFire.format('yyyy');
+    }
     public void execute(SchedulableContext context){
-        if(!DTO_AccessPolicy.canOperate()||!sweep()){
-            System.abortJob(context.getTriggerId());
+        if(DTO_AccessPolicy.canOperate()&&sweep()){
+            // The current one-shot trigger expires automatically; rotate its name.
+            scheduleNext(context.getTriggerId());
         }
     }
     @TestVisible private static Boolean sweep(){
