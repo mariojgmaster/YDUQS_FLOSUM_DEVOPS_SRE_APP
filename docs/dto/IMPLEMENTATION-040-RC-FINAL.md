@@ -18,3 +18,15 @@
 - COMPARE #430: [run 50193743456](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50193743456); artefato sanitizado 17179919481: seis de oito bundles iguais pelo comparador, incluindo dtoRecordLookup. Dois JS (dtoDashboard, dtoOverview) diferem apenas por whitespace segundo comparação diagnóstica; não provar identidade semântica nem raw byte equality, e não sobrescrever por tentativa. Nenhuma divergência não-whitespace reportada.
 - CSV: testes Jest confirmaram MIME application/octet-stream, extensão .csv, BOM e JSON preservado; download no Lightning real não observado neste ciclo (sem sessão Salesforce visível no navegador disponível).
 - Autorização: PLAN #431 rejeitado por uma falha no teste estrito, zero erros de componente. Não houve deploy. Diagnóstico isolado em novo candidato, sem liberar histórico cross-owner.
+
+- Segundo PLAN de segurança #433, [run 50194400711](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50194400711): setup/CRUD ok, existência de Branch estritamente restrita e revogação real falharam, 9 testes concluídos e 2 falhas, zero erros de componente. Sem deploy do pacote de segurança; release estável bloqueada. Ver RC-BRANCH-REVOCATION.
+
+### Checklist de saída
+- [x] Aceite funcional geral informado pelo usuário.
+- [x] Ajustar lookup single/multi e implantar RC na sandbox.
+- [x] Regressão integral automatizada 15 suítes Jest e 9 classes Apex operacionais.
+- [x] Investigar dívidas de comparação com resultado sanitizado (whitespace-only nos dois JS).
+- [x] Consolidar README, documentação de UX, testes e evidências.
+- [ ] Aceite visual específico do lookup revisado; conferir retenção inline e download CSV real/JSON no browser.
+- [ ] Gate de revogação nativa efetiva por Branch, integração cross-owner dos endpoints e compatibilidade de snapshots/Files legados (sem permissões amplas).
+- [ ] Aprovar fechamento após gates e gerar release/tag v0.4.0. Não executar PROD.

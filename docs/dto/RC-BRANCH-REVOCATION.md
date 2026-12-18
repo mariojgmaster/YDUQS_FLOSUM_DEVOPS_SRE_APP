@@ -6,3 +6,14 @@ Se não houver Branch restrita, o teste falha explicitamente: não declara aprov
 
 ## Primeira execução
 PLAN #431: 8 testes concluídos, 1 falha em stage01ActualBranchSharingRevocationOrNoRestrictedFixture, zero erros de compilação, sem deploy. Como o relatório sanitizado não indica assert/linha, não atribuir causa. Segundo candidato separa setup/CRUD, existência da fixture restrita e concessão/revogação; mesma regra estrita, sem relaxamento.
+
+## Segunda execução — diagnóstico conclusivo da fixture
+PLAN [#433](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/issues/433), run [50194400711](https://github.com/mariojgmaster/YDUQS_FLOSUM_DEVOPS_SRE_APP/actions/runs/50194400711), commit `56445eccb89be10b36729790042d912c7a197b40`: 9 testes concluídos, 2 falhas, zero erros de componente, zero avisos de cobertura; sem deploy real. Artefato sanitizado 17181387299.
+
+| Método | Resultado |
+|---|---|
+| stage01SyntheticProfileAndBranchRead | PASS |
+| stage02ActualRestrictedBranchFixtureExists | FAIL |
+| stage03NativeShareGrantReadRevoke | FAIL |
+
+O setup e a leitura nativa passaram; a etapa isolada que exige uma Branch nativamente inacessível ao operador B e DTO Admin C na amostra de até 200 não passou. A revogação estrita também não passou. Relatório não inclui assert bruto; não afirmar que toda Branch da org é pública. O gate permanece bloqueado. Próximo requisito externo mínimo: fixture de homologação realmente restrita, com DTO_Operate, acesso inicial à Branch via share revogável e ausência de grants de base que preservem o acesso; ou decisão formal de revisão do requisito se OWD/sharing nativos forem públicos. Não alterar OWD/Profile/PS existentes para forçar um PASS nem habilitar histórico compartilhado antes de integrar e homologar armazenamento/legado/endpoint.
