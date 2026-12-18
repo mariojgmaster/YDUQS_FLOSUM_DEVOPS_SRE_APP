@@ -297,7 +297,7 @@ public with sharing class DTO_ExecutionController {
         DTO_Recovery.enqueue(run,0);
         if(!DTO_Recovery.ensureWatchdog()){
             Map<String,Object> data=DTO_Recovery.control(run);
-            data.put('watchdogUnavailable',true);DTO_Recovery.saveControl(run,data);
+            data.put('watchdogUnavailable',true);data.put('watchdogFailureCode',DTO_Recovery.watchdogFailureCode());DTO_Recovery.saveControl(run,data);
             update as system new DTO_TestExecution__c(Id=run.Id,MonitorData__c=run.MonitorData__c);
         }
         return run.Id;
