@@ -345,6 +345,31 @@ def lwc_difference_facts(left, right, differences, members):
     return sorted(facts, key=lambda row: (row["member"], row["part"], row["kind"]))
 
 
+def apex_difference_facts(left, right, differences, members):
+    """Bounded facts for reviewed Apex only, with no paths, source or hashes.
+
+    Ignore no additional differences. Whitespace-only is a diagnostic,
+    not semantic equivalence: a changed report remains changed.
+    """
+    facts = []
+    for path in differences:
+        owners = reviewed_owners(path, members)
+        if len(owners) != 1 or not owners[0].startswith("ApexClass:"):
+            continue
+        suffix = PurePosixPath(path).suffix
+        part = {".cls": "APEX", ".xml": "XML"}.get(suffix, "OTHER")
+        if path not in left:
+            kind = "missing_local"
+        elif path not in right:
+            kind = "missing_remote"
+        else:
+            a, b = normalized(left[path], path), normalized(right[path], path)
+            kind = ("whitespace_only" if re.sub(rb"\s+", b"", a) == re.sub(rb"\s+", b"", b)
+                    else "content")
+        facts.append({"member": owners[0], "part": part, "kind": kind})
+    return sorted(facts, key=lambda row: (row["member"], row["part"], row["kind"]))
+
+
 def report(operation, package, remote, candidate=None):
     _, members = verify_config(package)
     right = from_zip(Path(remote))
@@ -382,7 +407,8 @@ def report(operation, package, remote, candidate=None):
                       ambiguous_candidates=sorted(ambiguous),
                       unattributed_changed_files=unknown,
                       attribution_complete=(not ambiguous and unknown == 0),
-                      lwc_difference_facts=lwc_difference_facts(left, right, differences, members))
+                      lwc_difference_facts=lwc_difference_facts(left, right, differences, members),
+                      apex_difference_facts=apex_difference_facts(left, right, differences, members))
     else:
         raise PolicyError("Unapproved read operation")
     return result

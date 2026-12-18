@@ -34,3 +34,6 @@
 
 ### Fechamento de homologação
 O aceite geral não modifica o requisito de histórico compartilhado ou o gate de revogação nativa. A release estável permanece aguardando decisão sobre completar esse requisito na 0.4.0 ou adiá-lo formalmente, mantendo o histórico restrito ao proprietário.
+
+## Encerramento na v1.0.0
+O usuário confirmou Branches abertas e aprovou validar paridade de acesso nativo efetivo e revogação DTO, sem alteração de sharing. O histórico compartilhado e a migração owner-only foram implementados e passaram 97/97 Apex e 74/74 Jest com deploy real. A prova estrita de revogação por share não foi simulada nem declarada aprovada. Consulte [RELEASE-1.0.0.md](RELEASE-1.0.0.md).
