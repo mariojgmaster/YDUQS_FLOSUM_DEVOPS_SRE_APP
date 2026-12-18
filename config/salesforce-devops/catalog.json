@@ -919,6 +919,26 @@
         "dtoSettings",
         "dtoTargets"
       ]
+    },
+    "dto-100-test-portability": {
+      "policy_version": 2,
+      "reviewed": true,
+      "manifest": "manifest/sf-dto-100-test-portability.xml",
+      "allowed_types": [
+        "ApexClass"
+      ],
+      "test_level": "RunSpecifiedTests",
+      "tests": [
+        "DTO_ConnectionControllerTest",
+        "DTO_ExecutionControllerTest",
+        "DTO_CoverageArchiveTest",
+        "DTO_ResultArchiveTest",
+        "DTO_DeploymentEvidenceTest",
+        "DTO_AccessPolicyTest",
+        "DTO_DashboardServiceTest",
+        "DTO_TestRunnerTest",
+        "DTO_SnapshotPageStoreTest"
+      ]
     }
   }
 }
