@@ -325,7 +325,9 @@ private with sharing class DTO_AccessPolicyTest {
                 ActiveKey__c='00D000000000099',PollCount__c=3);
             insert as system run;
             Test.startTest();
+            Integer queueBefore=Limits.getQueueableJobs();
             System.assert(DTO_Recovery.sweep());
+            System.assertEquals(queueBefore+1,Limits.getQueueableJobs());
             DTO_TestExecution__c current=[SELECT Id,State__c,RemoteJobId__c,MonitorJobId__c,MonitorData__c,ActiveKey__c
                 FROM DTO_TestExecution__c WHERE Id=:run.Id WITH SYSTEM_MODE];
             System.assertNotEquals('707000000000009',current.MonitorJobId__c);
@@ -338,6 +340,10 @@ private with sharing class DTO_AccessPolicyTest {
             System.assertEquals(true,DTO_Recovery.control(current).get('abortRequested'));
             System.assertEquals('Running',current.State__c);
             System.assertNotEquals(null,current.ActiveKey__c);
+            DTO_TestExecution__c terminal=new DTO_TestExecution__c(Branch__c=branchId,State__c='Passed',
+                RemoteJobId__c='707000000000002',MethodsCompleted__c=0,CollectCoverage__c=false);
+            insert as system terminal;
+            System.assertEquals(false,DTO_Recovery.recover(terminal.Id,true));
             // Recovery by a stale finalizer must ignore the newer lease.
             DTO_Recovery.finishWorker(run.Id,Id.valueOf('707000000000009'),'UNHANDLED_EXCEPTION');
             DTO_Recovery.scheduleInTest=true;

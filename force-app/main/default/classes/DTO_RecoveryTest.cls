@@ -19,16 +19,23 @@ private class DTO_RecoveryTest {
         System.assertEquals(false,DTO_Recovery.recoverKnown(row,false));
         System.assertEquals('MonitoringPaused',row.State__c);
         Test.startTest();
+        Integer queuedBefore=Limits.getQueueableJobs();
         System.assert(DTO_Recovery.recoverKnown(row,true));
+        System.assertEquals(queuedBefore+1,Limits.getQueueableJobs());
         DTO_TestExecution__c saved=[SELECT Id,State__c,MonitorJobId__c,RemoteJobId__c,MonitorData__c,ActiveKey__c,PollCount__c
             FROM DTO_TestExecution__c WHERE Id=:row.Id WITH SYSTEM_MODE];
         System.assertEquals('Running',saved.State__c);
-        System.assertEquals(0,saved.PollCount__c);System.assertNotEquals(null,saved.MonitorJobId__c);
+        System.assertEquals(0,saved.PollCount__c);
         System.assertEquals('707000000000001',saved.RemoteJobId__c);
         System.assertEquals(0,DTO_Recovery.number(DTO_Recovery.control(saved),'recoveries'));
-        System.assert(DTO_Recovery.jobActive(saved.MonitorJobId__c));
-        System.assert(DTO_Recovery.ownsJob(saved.MonitorJobId__c,Id.valueOf(saved.MonitorJobId__c)));
-        System.assertEquals(false,DTO_Recovery.ownsJob(saved.MonitorJobId__c,Id.valueOf('707000000000009')));
+        // The Apex reference documents that enqueueJob may return null in test context.
+        if(saved.MonitorJobId__c!=null){
+            System.assert(DTO_Recovery.ownsJob(saved.MonitorJobId__c,Id.valueOf(saved.MonitorJobId__c)));
+        }
+        System.assert(DTO_Recovery.ownsJob('707000000000001',Id.valueOf('707000000000001')));
+        System.assertEquals(false,DTO_Recovery.ownsJob('707000000000001',Id.valueOf('707000000000009')));
+        System.assertEquals(false,DTO_Recovery.ownsJob('invalid',Id.valueOf('707000000000009')));
+        System.assert(DTO_Recovery.ownsJob(null,null));
         Test.stopTest();
     }
     @IsTest static void recoveryRejectsMissingOrUnauthorizedBranch(){
@@ -37,6 +44,14 @@ private class DTO_RecoveryTest {
         catch(DTO_AccessPolicy.AccessException expected){System.assertEquals('DTO_ACCESS_DENIED',expected.getMessage());}
         System.assertEquals(false,DTO_Recovery.recover(UserInfo.getUserId(),false));
         System.assertEquals(false,DTO_Recovery.jobActive('not-a-job'));
+    }
+    @IsTest static void emptyRecoverySweepAndWatchdog(){
+        System.assertEquals(false,DTO_Recovery.sweep());
+        System.assert(DTO_Recovery.ensureWatchdog());
+        System.assertEquals(false,DTO_Recovery.jobActive(null));
+        System.assertEquals(false,DTO_Recovery.recover(null,false));
+        DTO_TestExecution__c row=run('Passed','707000000000001');
+        System.assertEquals(false,DTO_Recovery.isStalled(row));
     }
     @IsTest static void finalizerCannotReplayUnknownPostOrOverrideNewWorker(){
         DTO_TestExecution__c row=run('Requested',null);
