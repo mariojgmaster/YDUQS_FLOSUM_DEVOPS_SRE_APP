@@ -91,14 +91,14 @@ public without sharing class DTO_SharedHistory {
     private static Set<Id> allowedBranches(Datetime fromTime,Datetime reference){
         Id actor=UserInfo.getUserId();
         Set<String> terminal=TERMINAL;
-        List<AggregateResult> groups=[SELECT Branch__c branchKey FROM DTO_TestExecution__c
+        List<AggregateResult> groups=[SELECT Branch__c FROM DTO_TestExecution__c
             WHERE Branch__c!=null AND CreatedDate>=:fromTime AND CreatedDate<=:reference
             AND (OwnerId=:actor OR State__c IN :terminal)
             WITH SYSTEM_MODE GROUP BY Branch__c LIMIT 2000];
         if(groups.size()>=2000)throw error('Muitas Branches no período. Reduza o intervalo.');
         Set<Id> allowed=new Set<Id>(),batch=new Set<Id>();
-        for(AggregateResult group:groups){
-            batch.add((Id)group.get('branchKey'));
+        for(AggregateResult entry:groups){
+            batch.add((Id)entry.get('Branch__c'));
             if(batch.size()==200){allowed.addAll(DTO_AccessPolicy.visibleBranches(batch));batch.clear();}
         }
         if(!batch.isEmpty())allowed.addAll(DTO_AccessPolicy.visibleBranches(batch));
