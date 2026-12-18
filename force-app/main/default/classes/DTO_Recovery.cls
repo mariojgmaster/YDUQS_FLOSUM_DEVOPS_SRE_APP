@@ -21,7 +21,7 @@ public with sharing class DTO_Recovery implements Schedulable {
     public static void enqueue(DTO_TestExecution__c run,Integer delay){
         Id job=delay==0?System.enqueueJob(new DTO_TestRunner(run.Id)):
             System.enqueueJob(new DTO_TestRunner(run.Id),delay);
-        run.MonitorJobId__c=String.valueOf(job);
+        run.MonitorJobId__c=job==null?null:String.valueOf(job);
         update as system new DTO_TestExecution__c(Id=run.Id,MonitorJobId__c=run.MonitorJobId__c);
     }
     public static Boolean jobActive(String job){
@@ -30,7 +30,11 @@ public with sharing class DTO_Recovery implements Schedulable {
         return !rows.isEmpty()&&ACTIVE_JOBS.contains(rows[0].Status);
     }
     public static Boolean ownsJob(String stored,Id job){
-        return String.isBlank(stored)||stored==String.valueOf(job);
+        return String.isBlank(stored)||sameJob(stored,job);
+    }
+    private static Boolean sameJob(String stored,Id job){
+        if(String.isBlank(stored)||job==null)return false;
+        try{return Id.valueOf(stored)==job;}catch(Exception e){return false;}
     }
     private static DTO_TestExecution__c locked(Id id){
         if(id==null||id.getSObjectType()!=DTO_TestExecution__c.SObjectType)return null;
@@ -103,7 +107,7 @@ public with sharing class DTO_Recovery implements Schedulable {
     @TestVisible private static void finishWorker(Id executionId,Id job,String outcome){
         DTO_TestExecution__c run=locked(executionId);
         if(run==null||!DTO_TestRunner.isActive(run.State__c)||
-            run.MonitorJobId__c!=String.valueOf(job))return;
+            !sameJob(run.MonitorJobId__c,job))return;
         Savepoint sp=Database.setSavepoint();
         try{
             DTO_AccessPolicy.requireExecution(run.Branch__c,run.Id,true);
