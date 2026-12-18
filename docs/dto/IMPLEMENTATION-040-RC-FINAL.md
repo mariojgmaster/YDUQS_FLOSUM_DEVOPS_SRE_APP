@@ -1,7 +1,7 @@
 # DTO 0.4.0-RC — acabamento visual e fechamento
 
 ## Aceite
-- Usuário confirmou homologação funcional da versão 0.4.0 em 17/12/2026. Resta revisão visual dos lookups. Retenção inline e correção de CSV integram o RC anterior; validar download no navegador com LWS.
+- Usuário confirmou homologação funcional da versão 0.4.0 e, posteriormente, homologou o restante do RC, incluindo acabamento dos lookups. Retenção inline e correção de CSV integram o RC anterior; o aceite geral do usuário encerra a homologação funcional/visual do RC, sem evidência individual adicional de download observada pelo agente.
 - Seleção única permanece em campo de largura total com ícone, rótulo e botão de limpar; seleção múltipla conserva campo de busca e apresenta registros selecionados abaixo. Sem alteração nos contratos de dados, filtros, segurança ou validação de target.
 - Regressão: 15 suítes Jest DTO deliberadamente selecionadas, com manifesto de implantação limitado a dtoRecordLookup. Nove classes Apex de regressão, inclusive armazenamento e autorização. O spike experimental de leitura privada de Files não é declarado sucesso nem parte da regressão operacional.
 - Diagnóstico pós-deploy: relatório sanitizado v2 informa para componentes LWC revisados a categoria do arquivo e se está ausente, se difere em whitespace ou se tem conteúdo distinto. Sem código, caminhos, hashes ou valores recuperados. Não altera equivalência nem autoriza sobrescrever drift.
@@ -27,6 +27,10 @@
 - [x] Regressão integral automatizada 15 suítes Jest e 9 classes Apex operacionais.
 - [x] Investigar dívidas de comparação com resultado sanitizado (whitespace-only nos dois JS).
 - [x] Consolidar README, documentação de UX, testes e evidências.
-- [ ] Aceite visual específico do lookup revisado; conferir retenção inline e download CSV real/JSON no browser.
+- [x] Aceite geral do RC pelo usuário, após revisão dos lookups, retenção inline e correção CSV; evidência automatizada conforme acima.
+- [ ] Opcional, não impeditivo: configurar visibilidade nativa do componente na Flexipage da Branch por Custom Permission `DTO_Operate = true`, para evitar espaço residual do contêiner para usuários sem DTO. A página não é versionada no repo; nenhum deploy de Flexipage foi realizado. Preservar os gates de segurança do LWC e servidor.
 - [ ] Gate de revogação nativa efetiva por Branch, integração cross-owner dos endpoints e compatibilidade de snapshots/Files legados (sem permissões amplas).
 - [ ] Aprovar fechamento após gates e gerar release/tag v0.4.0. Não executar PROD.
+
+### Fechamento de homologação
+O aceite geral não modifica o requisito de histórico compartilhado ou o gate de revogação nativa. A release estável permanece aguardando decisão sobre completar esse requisito na 0.4.0 ou adiá-lo formalmente, mantendo o histórico restrito ao proprietário.
