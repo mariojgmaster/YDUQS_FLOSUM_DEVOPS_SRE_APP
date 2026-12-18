@@ -4,6 +4,7 @@ const LIMIT = 50;
 export default class DtoRecordLookup extends LightningElement {
     @api label = 'Registro';
     @api options = [];
+    @api iconName = '';
     @api value = '';
     @api emptyValue = '';
     @api placeholder = 'Buscar registros…';
@@ -20,9 +21,25 @@ export default class DtoRecordLookup extends LightningElement {
         return this.multiple ? (Array.isArray(this.value) ? this.value : []) :
             (this.value && this.value !== this.emptyValue ? [this.value] : []);
     }
-    get selected() {
-        return this.selectedValues.map(value => ({value, label: (this.options || []).find(o => o.value === value)?.label || 'Registro selecionado'}));
+    get defaultIcon() {
+        if (this.iconName) return this.iconName;
+        const label=normalize(this.label);
+        if (label.includes('branch')) return 'standard:folder';
+        if (label.includes('solicitante')) return 'standard:user';
+        if (label.includes('target') || label.includes('organizacao')) return 'standard:account';
+        if (label.includes('execucao') || label.includes('deployment') || label.includes('metadata log')) return 'standard:task';
+        return 'standard:record';
     }
+    get selected() {
+        return this.selectedValues.map(value => {
+            const option=(this.options || []).find(o => o.value === value);
+            return {value,label:option?.label || 'Registro selecionado',iconName:option?.iconName || this.defaultIcon};
+        });
+    }
+    get selectedSingle() { return this.selected[0]; }
+    get showSingleSelection() { return !this.multiple && this.hasSelected; }
+    get showMultipleSelection() { return this.multiple && this.hasSelected; }
+    get singleFieldClass() { return 'slds-input selected-field' + (this.disabled ? ' selected-field_disabled' : ''); }
     get hasSelected() { return this.selectedValues.length > 0; }
     get showInput() { return this.multiple || !this.hasSelected; }
     get effectivePlaceholder() { return this.emptyValue === 'all' ? 'Todos · Buscar registros…' : this.placeholder; }
@@ -37,7 +54,7 @@ export default class DtoRecordLookup extends LightningElement {
             (this.remote || !q || normalize(o.label + ' ' + (o.description || '')).includes(q)));
     }
     get rows() {
-        return this.matched.slice(0, LIMIT).map((o, i) => ({...o, domId: 'lookup-option-' + i,
+        return this.matched.slice(0, LIMIT).map((o, i) => ({...o, iconName:o.iconName || this.defaultIcon, domId: 'lookup-option-' + i,
             selected: this.selectedValues.includes(o.value), css: 'slds-media slds-media_center slds-listbox__option slds-listbox__option_entity' + (i === this.activeIndex ? ' slds-has-focus' : '')}));
     }
     get hasRows() { return this.rows.length > 0; }
@@ -64,7 +81,10 @@ export default class DtoRecordLookup extends LightningElement {
         this.term = ''; this.close();
         const value = this.multiple ? [...this.selectedValues, row.value] : row.value;
         this.dispatchEvent(new CustomEvent('change', {detail:{value,label:row.label}}));
-        if (this.multiple) this.template.querySelector('input')?.focus();
+        Promise.resolve().then(() => {
+            if (this.multiple) this.template.querySelector('input')?.focus();
+            else this.template.querySelector('.clear-selection')?.focus?.();
+        });
     }
     remove(e) {
         if (this.disabled) return;
