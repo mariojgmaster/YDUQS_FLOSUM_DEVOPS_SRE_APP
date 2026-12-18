@@ -199,15 +199,13 @@ private with sharing class DTO_AccessPolicyTest {
         String unique=EncodingUtil.convertToHex(Crypto.generateAesKey(128));
         User a=fixture('r',profileId,unique),b=fixture('s',profileId,unique);
         insert as system new List<User>{a,b};
-        Id operator=permission('DTO_Test_Operator'),regression=permission('DTO_Test_Regression');
+        Id operator=permission('DTO_Test_Operator');
         PermissionSet access=new PermissionSet(Name='DTOHistory'+unique,Label='DTO synthetic history Branch');
         insert as system access;
         insert as system new ObjectPermissions(ParentId=access.Id,SObjectType='Flosum__Branch__c',PermissionsRead=true);
         List<PermissionSetAssignment> grants=new List<PermissionSetAssignment>{
             new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=operator),
             new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=operator),
-            new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=regression),
-            new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=regression),
             new PermissionSetAssignment(AssigneeId=a.Id,PermissionSetId=access.Id),
             new PermissionSetAssignment(AssigneeId=b.Id,PermissionSetId=access.Id)
         };
@@ -253,7 +251,7 @@ private with sharing class DTO_AccessPolicyTest {
             System.assertEquals(1,((List<Object>)DTO_ExecutionController.historicalCoveragePage(branch,runId,null).get('items')).size());
             Set<Id> listed=new Map<Id,DTO_TestExecution__c>(DTO_ExecutionController.listExecutions(branch)).keySet();
             System.assert(listed.contains(runId));System.assert(!listed.contains(activeId));System.assert(!listed.contains(otherId));
-            Map<String,Object> history=DTO_ExecutionController.dashboardPage(branch,false,30,null,null);
+            Map<String,Object> history=DTO_SharedHistory.historyPage(branch,false,30,null,null);
             Boolean found=false;
             for(Map<String,Object> row:(List<Map<String,Object>>)history.get('items'))if(row.get('id')==runId)found=true;
             System.assert(found,'SHARED_HISTORY_ENDPOINT');

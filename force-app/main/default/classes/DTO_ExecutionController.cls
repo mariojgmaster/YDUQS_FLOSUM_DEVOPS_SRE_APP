@@ -728,8 +728,8 @@ public with sharing class DTO_ExecutionController {
             if(!branches.isEmpty())result.put('branchName',branches[0].Name);
         }
         if(DTO_TestExecution__c.RemoteJobId__c.getDescribe().isAccessible())result.put('remoteJobId',internal.RemoteJobId__c);
-        User requester=(User)row.getPopulatedFieldsAsMap().get('CreatedBy');
-        if(requester!=null)result.put('requesterName',requester.Name);
+        String requester=DTO_SharedHistory.requesterName(row);
+        if(requester!=null)result.put('requesterName',requester);
         if(result.get('methodState')=='Complete'){
             try{
                 DTO_TestExecution__c run=internal;

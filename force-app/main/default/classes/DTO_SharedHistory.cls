@@ -40,23 +40,27 @@ public without sharing class DTO_SharedHistory {
             'actor'=>UserInfo.getUserId(),'terminal'=>TERMINAL};
     }
     // Resolve relationship labels using native permissions, not elevated relationship queries.
-    private static void labels(List<DTO_TestExecution__c> rows){
-        Set<Id> targets=new Set<Id>(),users=new Set<Id>();
+    private static Map<Id,User> requesterLabels(List<DTO_TestExecution__c> rows){
+        Set<Id> users=new Set<Id>();
         for(DTO_TestExecution__c row:rows){
-            if(row.Target__c!=null)targets.add(row.Target__c);
             Id requester=(Id)row.getPopulatedFieldsAsMap().get('CreatedById');
             if(requester!=null)users.add(requester);
         }
+        if(users.isEmpty()||!User.SObjectType.getDescribe().isAccessible()||!User.Name.getDescribe().isAccessible())return new Map<Id,User>();
+        return new Map<Id,User>([SELECT Id,Name FROM User WHERE Id IN :users WITH USER_MODE]);
+    }
+    public static String requesterName(DTO_TestExecution__c row){
+        Id requester=(Id)row.getPopulatedFieldsAsMap().get('CreatedById');
+        User who=requesterLabels(new List<DTO_TestExecution__c>{row}).get(requester);
+        return who==null?null:who.Name;
+    }
+    private static void labels(List<DTO_TestExecution__c> rows){
+        Set<Id> targets=new Set<Id>();
+        for(DTO_TestExecution__c row:rows)if(row.Target__c!=null)targets.add(row.Target__c);
         Map<Id,DTO_TestTarget__c> visibleTargets=new Map<Id,DTO_TestTarget__c>();
-        Map<Id,User> visibleUsers=new Map<Id,User>();
         if(!targets.isEmpty()&&DTO_TestTarget__c.SObjectType.getDescribe().isAccessible()&&DTO_TestTarget__c.Name.getDescribe().isAccessible())
             visibleTargets=new Map<Id,DTO_TestTarget__c>([SELECT Id,Name FROM DTO_TestTarget__c WHERE Id IN :targets WITH USER_MODE]);
-        if(!users.isEmpty()&&User.SObjectType.getDescribe().isAccessible()&&User.Name.getDescribe().isAccessible())
-            visibleUsers=new Map<Id,User>([SELECT Id,Name FROM User WHERE Id IN :users WITH USER_MODE]);
-        for(DTO_TestExecution__c row:rows){
-            row.putSObject('Target__r',visibleTargets.get(row.Target__c));
-            row.putSObject('CreatedBy',visibleUsers.get((Id)row.getPopulatedFieldsAsMap().get('CreatedById')));
-        }
+        for(DTO_TestExecution__c row:rows)if(visibleTargets.containsKey(row.Target__c))row.Target__r=visibleTargets.get(row.Target__c);
     }
     public static List<DTO_TestExecution__c> branchHistory(Id branchId){
         DTO_AccessPolicy.requireBranch(branchId);
@@ -121,6 +125,7 @@ public without sharing class DTO_SharedHistory {
         Boolean more=rows.size()>50;
         if(more)rows.remove(50);
         labels(rows);
+        Map<Id,User> requesters=requesterLabels(rows);
         Set<Id> rowBranches=new Set<Id>(),logIds=new Set<Id>();
         Map<Id,Id> byRun=new Map<Id,Id>();
         for(DTO_TestExecution__c row:rows){
@@ -141,6 +146,8 @@ public without sharing class DTO_SharedHistory {
             if(!names.containsKey(row.Branch__c))throw error('Acesso à Branch alterado. Atualize o histórico.');
             Map<String,Object> item=DTO_DashboardService.sharedSummary(row,names.get(row.Branch__c).Name,visibleLogs.contains(byRun.get(row.Id))?row.DeploymentEvidence__c:null);
             item.put('isOwner',row.OwnerId==UserInfo.getUserId());
+            User who=requesters.get((Id)row.getPopulatedFieldsAsMap().get('CreatedById'));
+            item.put('requesterName',who==null?null:who.Name);
             items.add(item);
         }
         return new Map<String,Object>{'items'=>items,'nextCursor'=>more?rows[rows.size()-1].Id:null,'asOf'=>reference,'fromTime'=>fromTime,'scanned'=>rows.size()};
