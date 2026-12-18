@@ -131,7 +131,7 @@ private class DTO_ExecutionControllerTest {
                 System.assert(url.contains('707000000000001'));
                 response.setBody(missing?'{"done":true,"records":[]}':'{"done":true,"records":[{"Id":"05m000000000001","StartTime":"2026-01-01T00:00:00.000+0000","EndTime":"2026-01-01T00:00:02.000+0000","ClassesCompleted":1,"ClassesEnqueued":1,"MethodsCompleted":51}]}');
             } else {
-                System.assert(url.contains('ApexTestRunResultId = \'05m000000000001\''));
+                System.assert(url.contains('AsyncApexJobId = \'707000000000001\''));
                 System.assert(url.contains('IsTestSetup = false'));
                 System.assert(url.contains('LIMIT 51'));
                 List<Object> rows=new List<Object>();
@@ -607,5 +607,27 @@ private class DTO_ExecutionControllerTest {
             System.assertEquals(true,result.get('due'));System.assertEquals(90,result.get('days'));
             try{DTO_CoverageArchive.setRetentionForBranch(r.Id,null,180);System.assert(false);}catch(Exception e){System.assert(e.getMessage().contains('indisponível'));}
         }
+    }
+    private class PaginatedEvidenceMock implements HttpCalloutMock {
+        public HttpResponse respond(HttpRequest req){
+            String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
+            HttpResponse response=new HttpResponse();response.setStatusCode(200);
+            if(url.contains('FROM Organization'))response.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            else if(url.contains('FROM ApexTestRunResult'))response.setBody('{"done":true,"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":6000,"MethodsCompleted":5900,"MethodsFailed":0}]}');
+            else if(url.endsWith('/tooling/query/01gSynthetic-200'))response.setBody('{"done":true,"records":[{"Id":"07M000000000002","ApexClassId":"01p000000000001","MethodName":"testB","Outcome":"Pass","IsTestSetup":false}]}');
+            else{
+                System.assert(url.contains('AsyncApexJobId = \'707000000000001\''));
+                System.assert(url.contains('ORDER BY ApexClassId, MethodName, Id LIMIT 201'));
+                response.setBody('{"done":false,"nextRecordsUrl":"/services/data/v67.0/tooling/query/01gSynthetic-200","records":[{"Id":"07M000000000001","ApexClassId":"01p000000000001","MethodName":"testA","Outcome":"Pass","IsTestSetup":false}]}');
+            }
+            return response;
+        }
+    }
+    @IsTest static void readsShortToolingBatchAndIndependentEvidence(){
+        Test.setMock(HttpCalloutMock.class,new PaginatedEvidenceMock());
+        Map<String,Object> evidence=DTO_ExecutionController.readEvidence(detailRun(),new Map<String,Object>(),false);
+        System.assertEquals(2,((List<Object>)evidence.get('items')).size());
+        System.assertEquals(false,evidence.get('more'));
+        System.assertEquals(6000,((Map<String,Object>)evidence.get('summary')).get('MethodsEnqueued'));
     }
 }

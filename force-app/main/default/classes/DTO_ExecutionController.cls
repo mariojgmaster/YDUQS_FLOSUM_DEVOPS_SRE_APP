@@ -100,7 +100,7 @@ public with sharing class DTO_ExecutionController {
         Id runId=row.Id;
         // Only internal manifests for the same owner/Branch already authorized in USER_MODE.
         List<DTO_TestExecution__c> internalRows=[
-            SELECT Id,State__c,SnapshotManifest__c,CoverageManifest__c,MethodsCompleted__c,
+            SELECT Id,State__c,SnapshotManifest__c,CoverageManifest__c,MethodsCompleted__c,MethodsEnqueued__c,
                 RemoteJobId__c,MonitorJobId__c,MonitorData__c,LastModifiedDate,Message__c,CollectCoverage__c
             FROM DTO_TestExecution__c WHERE Id=:runId AND OwnerId=:actor AND Branch__c=:branchId
             WITH SYSTEM_MODE LIMIT 1
@@ -130,7 +130,8 @@ public with sharing class DTO_ExecutionController {
     }
     @TestVisible private static Map<String,Object> panelProjection(DTO_TestExecution__c row,DTO_TestExecution__c internalRow,Boolean full) {
         String methods='Unavailable', coverage='Unavailable';
-        try { methods=panelArchiveState(DTO_ResultArchive.status(internalRow).get('state')); }catch(Exception ignored){}
+        Map<String,Object> archiveInfo;
+        try { archiveInfo=DTO_ResultArchive.status(internalRow);methods=panelArchiveState(archiveInfo.get('state')); }catch(Exception ignored){}
         try { coverage=panelArchiveState(DTO_CoverageArchive.comparisonInfo(internalRow).get('state')); }catch(Exception ignored){}
         DTO_TestTarget__c target=(DTO_TestTarget__c)row.getPopulatedFieldsAsMap().get('Target__r');
         Map<String,Object> out=new Map<String,Object>{
@@ -140,6 +141,7 @@ public with sharing class DTO_ExecutionController {
             'createdAt'=>row.CreatedDate,'completedAt'=>row.CompletedAt__c,
             'methodState'=>methods,'coverageState'=>coverage
         };
+        if(archiveInfo!=null){out.put('archiveMessage',archiveInfo.get('message'));out.put('archiveCount',archiveInfo.get('count'));out.put('archiveExpected',archiveInfo.get('expected'));out.put('archivePhase',archiveInfo.get('phase'));out.put('archiveRecoverable',archiveInfo.get('recoverable'));out.put('setupFailed',archiveInfo.get('setupFailed'));out.put('classesWithResults',archiveInfo.get('observedClasses'));out.put('reconciliationReason',archiveInfo.get('reason'));}
         if(full) {
             out.put('testLevel',row.TestLevel__c);out.put('phase',row.ExecutionPhase__c);
             out.put('coverageRequested',row.CollectCoverage__c);
@@ -396,6 +398,7 @@ public with sharing class DTO_ExecutionController {
             catch (Exception e) { throw error('Snapshot indisponível ou integridade não confirmada.'); }
         }
         DTO_AccessPolicy.requireExecution(branchId,executionId,true);
+        if(DTO_ResultArchive.hasPartial(run))return DTO_ResultArchive.readPartialPage(run,afterId);
         Map<String,Object> result=remoteDetailsForArchive(run,afterId);
         result.put('source','Remote');
         return result;
@@ -448,7 +451,7 @@ public with sharing class DTO_ExecutionController {
         } catch (AuraHandledException e) { throw e; }
         catch (Exception e) { throw error('Não foi possível consultar os detalhes remotos. Verifique o acesso e a retenção dos resultados no target.'); }
     }
-    private static Boolean safeRemoteId(String value) {
+    public static Boolean safeRemoteId(String value) {
         return !String.isBlank(value) && Pattern.compile('[A-Za-z0-9]{15}([A-Za-z0-9]{3})?').matcher(value).matches();
     }
     @TestVisible private static Map<String,Object> readRemoteDetails(DTO_TestExecution__c run,String afterId) {
@@ -457,7 +460,7 @@ public with sharing class DTO_ExecutionController {
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
         if (kind!='sandbox' && kind!='Developer Edition') throw error('Tipo de target não autorizado.');
         List<Object> summaries=detailQuery(run,
-            'SELECT Id, StartTime, EndTime, ClassesCompleted, ClassesEnqueued, MethodsCompleted FROM ApexTestRunResult WHERE AsyncApexJobId = \''
+            'SELECT Id, Status, StartTime, EndTime, ClassesCompleted, ClassesEnqueued, MethodsEnqueued, MethodsCompleted, MethodsFailed FROM ApexTestRunResult WHERE AsyncApexJobId = \''
             +run.RemoteJobId__c+'\' LIMIT 2');
         if (summaries.size()!=1) throw error('Resumo remoto não encontrado ou ambíguo. Os resultados podem ter expirado.');
         Map<String,Object> summary=(Map<String,Object>)summaries[0];
@@ -466,8 +469,8 @@ public with sharing class DTO_ExecutionController {
             (!String.isBlank(run.RunResultId__c) && Id.valueOf(resultId)!=Id.valueOf(run.RunResultId__c))) {
             throw error('Identidade do resultado remoto divergente.');
         }
-        String soql='SELECT Id, ApexClass.Name, ApexClass.NamespacePrefix, MethodName, Outcome, Message, StackTrace FROM ApexTestResult WHERE ApexTestRunResultId = \''
-            +resultId+'\' AND IsTestSetup = false';
+        String soql='SELECT Id, ApexClass.Name, ApexClass.NamespacePrefix, MethodName, Outcome, Message, StackTrace FROM ApexTestResult WHERE AsyncApexJobId = \''
+            +run.RemoteJobId__c+'\' AND IsTestSetup = false';
         if (!String.isBlank(afterId)) soql+=' AND Id > \''+afterId+'\'';
         List<Object> rows=detailQuery(run,soql+' ORDER BY Id LIMIT 51');
         if (rows.size()>51) throw error('Página remota excedeu o limite.');
@@ -493,19 +496,80 @@ public with sharing class DTO_ExecutionController {
             'items'=>items,'nextCursor'=>rows.size()==51?cursor:null,
             'startTime'=>summary.get('StartTime'),'endTime'=>summary.get('EndTime'),
             'classesCompleted'=>summary.get('ClassesCompleted'),'classesEnqueued'=>summary.get('ClassesEnqueued'),
-            'expectedMethods'=>run.MethodsCompleted__c,'remoteMethods'=>summary.get('MethodsCompleted')
+            'expectedMethods'=>run.MethodsEnqueued__c,'remoteMethods'=>summary.get('MethodsCompleted'),
+            'remoteStatus'=>summary.get('Status'),'remoteEnqueued'=>summary.get('MethodsEnqueued'),'remoteFailed'=>summary.get('MethodsFailed')
         };
     }
+    // Tooling may return a short batch even when the SOQL LIMIT is small.
+    // Follow only known, relative query locators within the same Named Credential.
     private static List<Object> detailQuery(DTO_TestExecution__c run,String soql) {
-        HttpRequest req=new HttpRequest();
-        req.setEndpoint('callout:'+run.CredentialSnapshot__c+'/services/data/v67.0/tooling/query?q='+EncodingUtil.urlEncode(soql,'UTF-8'));
-        req.setMethod('GET');req.setTimeout(15000);
-        HttpResponse response=new Http().send(req);
-        if (response.getStatusCode()!=200) throw error('Consulta de detalhes falhou (HTTP '+response.getStatusCode()+').');
-        Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(response.getBody());
-        List<Object> rows=(List<Object>)data.get('records');
-        if (rows==null || data.get('done')!=true) throw error('Página remota incompleta.');
-        return rows;
+        String path='/services/data/v67.0/tooling/query?q='+EncodingUtil.urlEncode(soql,'UTF-8');
+        List<Object> allRows=new List<Object>();
+        Set<String> seen=new Set<String>();
+        for(Integer batch=0;batch<10;batch++){
+            HttpRequest req=new HttpRequest();
+            req.setEndpoint('callout:'+run.CredentialSnapshot__c+path);
+            req.setMethod('GET');req.setTimeout(10000);
+            HttpResponse response=new Http().send(req);
+            if(response.getStatusCode()!=200)throw error('Consulta de detalhes falhou (HTTP '+response.getStatusCode()+').');
+            Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(response.getBody());
+            List<Object> rows=(List<Object>)data.get('records');
+            if(rows==null||allRows.size()+rows.size()>201)throw error('Página remota inválida.');
+            allRows.addAll(rows);
+            if(data.get('done')==true)return allRows;
+            path=(String)data.get('nextRecordsUrl');
+            if(String.isBlank(path)||!Pattern.compile('^/services/data/v67[.]0/tooling/query/[A-Za-z0-9_-]{1,120}$').matcher(path).matches()||seen.contains(path))
+                throw error('Cursor remoto inválido.');
+            seen.add(path);
+        }
+        throw error('Paginação remota excedeu o limite de uma página.');
+    }
+
+    // Independent lightweight keyset scan. Method identity is adjacent across
+    // page boundaries, so exact duplicate detection needs only one persisted key.
+    public static Map<String,Object> evidenceForArchive(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup){
+        DTO_TestTarget__c target=loadTarget(run.Target__c);
+        if(target.Organization__r==null || target.NamedCredential__c!=run.CredentialSnapshot__c ||
+            DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
+            throw error('Configuração do target alterada.');
+        return readEvidence(run,position,setup);
+    }
+    @TestVisible private static Map<String,Object> readEvidence(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup){
+        if(!DTO_TestRunner.validRemoteJob(run.RemoteJobId__c)||!DTO_TestRunner.validCredential(run.CredentialSnapshot__c))
+            throw error('Identificador de execução inválido.');
+        String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
+        if(kind!='sandbox'&&kind!='Developer Edition')throw error('Tipo de target não autorizado.');
+        List<Object> summaries=detailQuery(run,
+            'SELECT Id, Status, MethodsEnqueued, MethodsCompleted, MethodsFailed, ClassesEnqueued, ClassesCompleted, StartTime, EndTime FROM ApexTestRunResult WHERE AsyncApexJobId = \''
+            +run.RemoteJobId__c+'\' LIMIT 2');
+        if(summaries.size()!=1)throw error('Resumo remoto não encontrado ou ambíguo.');
+        Map<String,Object> summary=(Map<String,Object>)summaries[0];
+        String resultId=(String)summary.get('Id'),status=(String)summary.get('Status');
+        if(!safeRemoteId(resultId)||(!String.isBlank(run.RunResultId__c)&&Id.valueOf(run.RunResultId__c)!=Id.valueOf(resultId))||
+            !(new Set<String>{'Completed','Failed','Aborted'}).contains(status))throw error('Resultado remoto não encerrado ou identidade divergente.');
+        String q='SELECT Id, ApexClassId, MethodName, Outcome, IsTestSetup FROM ApexTestResult WHERE AsyncApexJobId = \''
+            +run.RemoteJobId__c+'\' AND IsTestSetup = '+(setup?'true':'false');
+        String lastId=(String)position.get('lastId'),lastClass=(String)position.get('lastClass'),lastMethod=(String)position.get('lastMethod');
+        if(!String.isBlank(lastId)){
+            if(!safeRemoteId(lastId))throw error('Cursor remoto inválido.');
+            if(setup)q+=' AND Id > \''+lastId+'\'';
+            else{
+                if(!safeRemoteId(lastClass)||String.isBlank(lastMethod)||lastMethod.length()>255)throw error('Cursor remoto inválido.');
+                String method=String.escapeSingleQuotes(lastMethod);
+                q+=' AND (ApexClassId > \''+lastClass+'\' OR (ApexClassId = \''+lastClass+'\' AND (MethodName > \''+method+'\' OR (MethodName = \''+method+'\' AND Id > \''+lastId+'\'))))';
+            }
+        }
+        q+=setup?' ORDER BY Id LIMIT 201':' ORDER BY ApexClassId, MethodName, Id LIMIT 201';
+        List<Object> rows=detailQuery(run,q);
+        List<Object> kept=new List<Object>();
+        Set<String> ids=new Set<String>();
+        for(Integer i=0;i<rows.size()&&i<200;i++){
+            Map<String,Object> row=(Map<String,Object>)rows[i];
+            String id=(String)row.get('Id');
+            if(!safeRemoteId(id)||id==lastId||ids.contains(id)||row.get('IsTestSetup')!=setup)throw error('Página remota inválida.');
+            ids.add(id);kept.add(row);
+        }
+        return new Map<String,Object>{'items'=>kept,'more'=>rows.size()==201,'summary'=>summary};
     }
 
     // Live target coverage, deliberately not attributed to a historical execution.

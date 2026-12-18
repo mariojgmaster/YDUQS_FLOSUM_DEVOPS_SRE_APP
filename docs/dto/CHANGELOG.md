@@ -1,3 +1,6 @@
+## 1.0.2 — candidate
+- Reconciliación/Reconciliação independente de resultados individuais, paginação resiliente, auditoria de @TestSetup e retomada por checkpoint. Validação e homologação pendentes.
+
 # DevOps Test Orchestrator — changelog
 ## v1.0.1 — candidata (validação Salesforce pendente)
 - Reconsulta terminal em até três amostras confirmadas antes de finalizar contagens divergentes; mantém CompletedUnverified quando faltar evidência de aprovação.

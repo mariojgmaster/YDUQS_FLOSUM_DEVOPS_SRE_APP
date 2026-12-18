@@ -45,7 +45,10 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     get terminal(){return TERMINAL.has(this.run?.state);}
     get canResume(){return this.run?.isOwner!==false&&this.run?.state==='MonitoringPaused';}
     get isPaused(){return this.canResume||this.run?.state==='UnknownSubmission';}
-    get unverified(){return ['CompletedUnverified','UnknownSubmission','OperationalError'].includes(this.run?.state);}
+    get reconciling(){return this.run?.state==='CompletedUnverified'&&['NotArchived','Collecting'].includes(this.methodState);}
+    get stateLabel(){return this.reconciling?'Reconciliando':this.run?.state;}
+    get archiveNotice(){return this.run?.archiveMessage||this.archiveInfo?.message||'';}
+    get unverified(){return !this.reconciling&&['CompletedUnverified','UnknownSubmission','OperationalError'].includes(this.run?.state);}
     get runStateClass(){return tag(this.run?.state);}
     get runTitle(){return this.run?.testLevel||this.run?.className||'Execução Apex';}
     get runSubTitle(){return [this.run?.name,this.run?.branchName,this.run?.targetName,this.run?.phase].filter(Boolean).join(' · ');}
@@ -55,15 +58,15 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     get coverageStateLabel(){return statusLabel(this.coverageState);}
     get methodComplete(){return this.methodState==='Complete';}
     get coverageComplete(){return this.coverageState==='Complete';}
-    get canArchive(){return this.run?.isOwner!==false&&this.terminal&&['NotArchived','Collecting','Paused'].includes(this.methodState);}
+    get canArchive(){return this.run?.isOwner!==false&&this.terminal&&(['NotArchived','Collecting','Paused'].includes(this.methodState)||this.methodState==='Incomplete'&&this.run?.archiveRecoverable===true);}
     get canCapture(){return this.run?.isOwner!==false&&this.terminal&&['NotArchived','Collecting','Paused'].includes(this.coverageState);}
     get canRemote(){return this.run?.isOwner!==false&&this.terminal&&this.methodState!=='Complete';}
     get remoteTime(){return duration(this.run?.remoteDurationMs??this.timing?.remoteDurationMs??this.timing?.elapsedMs);}
     get timingSource(){return this.run?.remoteDurationMs!=null?'Snapshot local · tempo Apex':this.timing?.available?(this.timing.source==='Archive'?'Snapshot local · tempo Apex':'Consulta remota · tempo Apex'):'Tempo remoto indisponível';}
     get localTime(){const begin=Date.parse(this.run?.createdAt),end=Date.parse(this.run?.completedAt);return Number.isFinite(begin)&&Number.isFinite(end)&&end>=begin?duration(end-begin):'Indisponível';}
     get counters(){const t=this.timing?.source==='Remote'&&ACTIVE.has(this.run?.state)&&this.timing?.available?this.timing:this.run||{};return t;}
-    get metrics(){const t=this.counters,done=t.completed,total=t.enqueued,failed=t.failed;const classes=this.run?.classesCompleted!=null?text(this.run.classesCompleted)+(this.run.classesEnqueued!=null?' / '+this.run.classesEnqueued:''):this.methodReady?String(new Set(this.methods.map(qualified)).size):'—';return [
-        {label:'Classes',value:classes,style:'metric-value'},
+    get metrics(){const t=this.counters,done=t.completed,total=t.enqueued,failed=t.failed;const classes=this.run?.classesWithResults!=null?text(this.run.classesWithResults):this.run?.classesCompleted!=null?text(this.run.classesCompleted)+(this.run.classesEnqueued!=null?' / '+this.run.classesEnqueued:''):this.methodReady?String(new Set(this.methods.map(qualified)).size):'—';return [
+        {label:this.run?.classesWithResults!=null?'Classes com resultados':'Classes',value:classes,style:'metric-value'},
         {label:'Métodos',value:done==null?'—':text(done)+(total==null?'':' / '+total),style:'metric-value'},
         {label:'Falhas',value:text(failed),style:'metric-value '+(Number(failed)>0?'red':failed!=null?'green':'')},
         {label:'Tempo remoto',value:this.remoteTime,style:'metric-value'}];}
@@ -75,7 +78,7 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
         return [row('connection','Conexão com o target',r.targetName||'Target da solicitação','complete'),
             row('request','Solicitação registrada',r.name||'Execução registrada','complete'),
             row('apex','Execução Apex',s==='Passed'||s==='Failed'?s+' · '+text(r.completed)+' métodos':text(s),s==='Passed'?'complete':s==='Failed'||s==='Aborted'||this.unverified||this.isPaused?'warning':pending?'active':'waiting'),
-            row('archive','Arquivamento dos resultados',this.methodStateLabel,archiveStep(this.methodState,true)),
+            row('archive','Arquivamento dos resultados',this.archiveNotice||this.methodStateLabel,archiveStep(this.methodState,true)),
             row('coverage','Captura de Code Coverage',r.coverageRequested===false&&this.coverageState==='NotArchived'?'Não solicitada':this.coverageStateLabel,archiveStep(this.coverageState,r.coverageRequested))];}
     async reload(){
         clearTimeout(this.timer);const g=++this.generation;this.detailGeneration++;this.ready=false;this.legacy=false;this.error='';this.loading=true;this.run=undefined;this.timing=undefined;this.methods=[];this.coverage=[];this.methodReady=false;this.coverageReady=false;this.methodBusy=false;this.coverageBusy=false;this.methodError='';this.coverageError='';this.methodLoaded=0;this.coverageLoaded=0;this.archiveInfo=undefined;this.coverageInfo=undefined;this.storageBusy=false;this.archiveError='';this.storageError='';this.actionError='';this.actionMessage='';this.actionBusy=false;this.exportBusy=false;this.exportError='';this.closeTrace();this.remoteOpen=false;this.remoteBusy=false;this.remoteError='';this.remoteRows=[];this.expanded={};this.methodPage=0;this.groupPage=0;this.coveragePage=0;
@@ -91,8 +94,8 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
         }catch(e){if(g===this.generation)this.error='Execução indisponível. Verifique o acesso à Branch e à execução.';}
         finally{if(g===this.generation){this.loading=false;this.schedule();}}
     }
-    schedule(){clearTimeout(this.timer);if(this.ready&&ACTIVE.has(this.run?.state)&&this.isConnected)this.timer=setTimeout(()=>this.poll(),10000);}
-    async poll(){const g=this.generation;if(!this.ready||this.actionBusy)return this.schedule();try{const r=await appDetailSummary(this.args);if(g!==this.generation)return;if(r?.id!==this.executionId)throw new Error('denied');this.run=r;await this.loadTiming(g);if(g!==this.generation)return;this.activateCurrent();}catch(e){if(g===this.generation){this.ready=false;this.run=undefined;this.error='Execução indisponível. Atualize após verificar o acesso.';}}finally{if(g===this.generation)this.schedule();}}
+    schedule(){clearTimeout(this.timer);if(this.ready&&(ACTIVE.has(this.run?.state)||this.methodState==='Collecting'||this.coverageState==='Collecting')&&this.isConnected)this.timer=setTimeout(()=>this.poll(),10000);}
+    async poll(){const g=this.generation;if(!this.ready||this.actionBusy)return this.schedule();try{const r=await appDetailSummary(this.args);if(g!==this.generation)return;if(r?.id!==this.executionId)throw new Error('denied');this.run=r;this.archiveInfo=undefined;this.coverageInfo=undefined;await this.loadTiming(g);if(g!==this.generation)return;this.activateCurrent();}catch(e){if(g===this.generation){this.ready=false;this.run=undefined;this.error='Execução indisponível. Atualize após verificar o acesso.';}}finally{if(g===this.generation)this.schedule();}}
     async loadTiming(g){if(this.run?.isOwner===false||this.run?.remoteDurationMs!=null)return;try{const t=await branchLiveProgress(this.args);if(g===this.generation)this.timing=t;}catch(e){if(g===this.generation)this.timing=undefined;}}
     refresh(){this.reload();}
     back(){const route=this.route||{},state={};for(const field of ['days','target','branch','requester','phase','state','level','search','sort'])if(typeof route['c__'+field]==='string'&&route['c__'+field].length<=255)state['c__'+field]=route['c__'+field];if(!state.c__branch&&route.c__returnBranch)state.c__branch=route.c__returnBranch;
@@ -150,7 +153,7 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
         catch(e){if(g===this.generation&&d===this.detailGeneration)this.detailError=MSG;}finally{if(g===this.generation&&d===this.detailGeneration)this.detailBusy=false;}}
     closeTrace(){this.detailGeneration++;this.selectedMethod=undefined;this.trace=undefined;this.detailError='';this.detailBusy=false;}
     async remotePage(e){if(!this.canRemote||this.remoteBusy)return;const g=this.generation;const cursor=e?.currentTarget?.dataset?.next==='true'?this.remoteNext:null;this.remoteOpen=true;this.remoteBusy=true;this.remoteError='';this.remoteRows=[];
-        try{const p=await executionDetails({...this.args,afterId:cursor});if(g!==this.generation)return;if(p?.source!=='Remote'||!Array.isArray(p.items)||p.items.length>50)throw new Error('changed');this.remoteRows=p.items.map(r=>({...methodRow(r),message:r.message||'',stackTrace:r.stackTrace||''}));this.remoteNext=p.nextCursor;}
+        try{const p=await executionDetails({...this.args,afterId:cursor});if(g!==this.generation)return;if(!['Remote','PartialArchive'].includes(p?.source)||!Array.isArray(p.items)||p.items.length>50)throw new Error('changed');this.remoteRows=p.items.map(r=>({...methodRow(r),message:r.message||'',stackTrace:r.stackTrace||''}));this.remoteNext=p.nextCursor;}
         catch(e){if(g===this.generation)this.remoteError='Consulta remota indisponível. Atualize os status do arquivo.';}finally{if(g===this.generation)this.remoteBusy=false;}}
     get remoteNextDisabled(){return this.remoteBusy||!this.remoteNext;}
     get filteredCoverage(){const q=this.coverageSearch.trim().toLowerCase();return this.coverage.filter(r=>(this.coverageKind==='all'||r.kind===this.coverageKind)&&(!q||r.name.toLowerCase().includes(q)));}
@@ -203,7 +206,7 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     }
     async action(e){if(this.actionBusy)return;const type=e.currentTarget.dataset.action;if(type==='archive'&&!this.canArchive||type==='coverage'&&!this.canCapture||type==='resume'&&!this.canResume)return;const g=this.generation;this.actionBusy=true;this.actionError='';this.actionMessage='';
         try{let result;if(type==='archive')result=await archiveExecution(this.args);else if(type==='coverage')result=await captureCoverage(this.args);else if(type==='resume')await resumeMonitoring({executionId:this.executionId});else return;
-            if(g!==this.generation)return;if(type==='archive')this.archiveInfo=result;if(type==='coverage')this.coverageInfo=result;this.actionMessage='Solicitação registrada. Atualize para acompanhar.';if(type==='resume')this.reload();else{await this.loadStorage();this.activateCurrent();}}
+            if(g!==this.generation)return;if(type==='archive')this.archiveInfo=result;if(type==='coverage')this.coverageInfo=result;this.actionMessage='Solicitação registrada. Acompanhando processamento.';this.schedule();if(type==='resume')this.reload();else{await this.loadStorage();this.activateCurrent();}}
         catch(e){if(g===this.generation)this.actionError='Não foi possível executar a ação. Verifique as permissões e o estado da execução.';}finally{if(g===this.generation)this.actionBusy=false;}}
     get disableMethodExport(){return !this.methodReady||this.exportBusy;}
     get disableCoverageExport(){return !this.coverageReady||this.exportBusy;}
