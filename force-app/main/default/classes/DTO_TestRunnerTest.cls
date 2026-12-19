@@ -211,12 +211,11 @@ private class DTO_TestRunnerTest {
         Test.setMock(HttpCalloutMock.class,remote);
         System.assert(DTO_TestRunner.advance(run));System.assertNotEquals(null,run.ActiveKey__c);
         System.assertEquals(3216,run.MethodsCompleted__c);
-        System.assert(DTO_TestRunner.advance(run));
         System.assertEquals(false,DTO_TestRunner.advance(run));
         System.assertEquals('CompletedUnverified',run.State__c);
         System.assert(run.Message__c.contains('42 métodos'));
         System.assertEquals(0,remote.posts);
-        System.assertEquals(3,DTO_Recovery.number(DTO_Recovery.control(run),'terminalSamples'));
+        System.assertEquals(2,DTO_Recovery.number(DTO_Recovery.control(run),'terminalSamples'));
         System.assertEquals(null,run.ActiveKey__c);
     }
     @IsTest static void retriesTransientFailuresAndRefreshesTerminalCounts(){

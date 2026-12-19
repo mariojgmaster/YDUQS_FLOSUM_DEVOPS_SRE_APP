@@ -180,4 +180,25 @@ private class DTO_ResultArchiveTest {
         System.assertEquals('methodsAudit',m.get('phase'));
         System.assertEquals('Collecting',m.get('state'));
     }
+    @IsTest static void archivesFourPagesAtTenThousandBoundary(){
+        DTO_TestExecution__c r=run(9800);r.MethodsEnqueued__c=10000;r.MethodsFailed__c=0;
+        Map<String,Object> m=manifest();
+        m.put('reconciliationVersion',2);m.put('planned',10000);m.put('count',9800);
+        m.put('cursor','previous');m.put('localAuditedPages',196);
+        Map<String,Object> localEvidence=DTO_ResultReconciler.emptyEvidence();
+        localEvidence.put('count',9800);localEvidence.put('passed',9800);m.put('localEvidence',localEvidence);
+        List<Object> refs=(List<Object>)m.get('pages');
+        for(Integer i=0;i<196;i++)refs.add(new Map<String,Object>{'count'=>50});
+        List<Map<String,Object>> batch=new List<Map<String,Object>>{
+            page(50,'previous','c1'),page(50,'c1','c2'),page(50,'c2','c3'),page(50,'c3',null)
+        };
+        System.assertEquals(4,DTO_ResultArchive.pageBudget(m));
+        DTO_ResultArchive.appendBatch(r,m,batch,'previous');
+        System.assertEquals(200,refs.size());
+        System.assertEquals(10000,m.get('count'));
+        System.assertEquals(200,m.get('localAuditedPages'));
+        System.assertEquals('methodsAudit',m.get('phase'));
+        System.assertEquals('Collecting',m.get('state'));
+        m.put('batchLimit',1);System.assertEquals(1,DTO_ResultArchive.pageBudget(m));
+    }
 }

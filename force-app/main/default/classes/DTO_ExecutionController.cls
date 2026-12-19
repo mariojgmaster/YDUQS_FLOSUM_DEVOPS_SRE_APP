@@ -141,7 +141,7 @@ public with sharing class DTO_ExecutionController {
             'createdAt'=>row.CreatedDate,'completedAt'=>row.CompletedAt__c,
             'methodState'=>methods,'coverageState'=>coverage
         };
-        if(archiveInfo!=null){out.put('archiveMessage',archiveInfo.get('message'));out.put('archiveCount',archiveInfo.get('count'));out.put('archiveExpected',archiveInfo.get('expected'));out.put('archivePhase',archiveInfo.get('phase'));out.put('archiveRecoverable',archiveInfo.get('recoverable'));out.put('setupFailed',archiveInfo.get('setupFailed'));out.put('classesWithResults',archiveInfo.get('observedClasses'));out.put('reconciliationReason',archiveInfo.get('reason'));}
+        if(archiveInfo!=null){out.put('archiveMessage',archiveInfo.get('message'));out.put('archiveCount',archiveInfo.get('count'));out.put('archiveWorkers',archiveInfo.get('workers'));out.put('archiveWorkerElapsedMs',archiveInfo.get('workerElapsedMs'));out.put('archiveExpected',archiveInfo.get('expected'));out.put('archivePhase',archiveInfo.get('phase'));out.put('archiveRecoverable',archiveInfo.get('recoverable'));out.put('setupFailed',archiveInfo.get('setupFailed'));out.put('classesWithResults',archiveInfo.get('observedClasses'));out.put('reconciliationReason',archiveInfo.get('reason'));}
         if(full) {
             out.put('testLevel',row.TestLevel__c);out.put('phase',row.ExecutionPhase__c);
             out.put('coverageRequested',row.CollectCoverage__c);
@@ -451,12 +451,46 @@ public with sharing class DTO_ExecutionController {
         } catch (AuraHandledException e) { throw e; }
         catch (Exception e) { throw error('Não foi possível consultar os detalhes remotos. Verifique o acesso e a retenção dos resultados no target.'); }
     }
+    // Server-side only. One authorization, org and terminal-result verification
+    // per bounded transaction; no DML until all collected remote pages are read.
+    public static List<Map<String,Object>> remoteDetailsBatch(DTO_TestExecution__c run,String afterId,Integer maxPages){
+        DTO_TestTarget__c target=loadTarget(run.Target__c);
+        if(target.Organization__r==null||target.NamedCredential__c!=run.CredentialSnapshot__c||
+            DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
+            throw error('Configuração do target alterada.');
+        if(!DTO_TestRunner.validRemoteJob(run.RemoteJobId__c)||!DTO_TestRunner.validCredential(run.CredentialSnapshot__c))
+            throw error('Identificador de execução inválido.');
+        return readDetailsBatch(run,afterId,maxPages);
+    }
+    @TestVisible private static List<Map<String,Object>> readDetailsBatch(DTO_TestExecution__c run,String afterId,Integer maxPages){
+        Map<String,Object> summary=readDetailsSummary(run);
+        if(!(new Set<String>{'Completed','Failed','Aborted'}).contains((String)summary.get('Status')))
+            throw error('Resumo remoto não encerrado.');
+        List<Map<String,Object>> result=new List<Map<String,Object>>();
+        Long started=System.now().getTime();
+        String cursor=afterId;
+        for(Integer i=0;i<Math.min(4,maxPages);i++){
+            Map<String,Object> page=readDetailsPage(run,cursor,summary);
+            result.add(page);
+            cursor=(String)page.get('nextCursor');
+            // Leave headroom for a large next response, serialization, two
+            // storage copies and hashing. Never fetch after starting DML.
+            if(cursor==null||Limits.getHeapSize()>Limits.getLimitHeapSize()/4||
+                Limits.getCpuTime()>Limits.getLimitCpuTime()/3||
+                Limits.getCallouts()+10>=Limits.getLimitCallouts()||
+                System.now().getTime()-started>=30000)break;
+        }
+        return result;
+    }
     public static Boolean safeRemoteId(String value) {
         return !String.isBlank(value) && Pattern.compile('[A-Za-z0-9]{15}([A-Za-z0-9]{3})?').matcher(value).matches();
     }
     @TestVisible private static Map<String,Object> readRemoteDetails(DTO_TestExecution__c run,String afterId) {
         if (!safeRemoteId(run.RemoteJobId__c) || !run.RemoteJobId__c.startsWith('707') ||
             (!String.isBlank(afterId) && !safeRemoteId(afterId))) throw error('Identificador de execução ou página inválido.');
+        return readDetailsPage(run,afterId,readDetailsSummary(run));
+    }
+    private static Map<String,Object> readDetailsSummary(DTO_TestExecution__c run){
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
         if (kind!='sandbox' && kind!='Developer Edition') throw error('Tipo de target não autorizado.');
         List<Object> summaries=detailQuery(run,
@@ -469,6 +503,10 @@ public with sharing class DTO_ExecutionController {
             (!String.isBlank(run.RunResultId__c) && Id.valueOf(resultId)!=Id.valueOf(run.RunResultId__c))) {
             throw error('Identidade do resultado remoto divergente.');
         }
+        return summary;
+    }
+    private static Map<String,Object> readDetailsPage(DTO_TestExecution__c run,String afterId,Map<String,Object> summary){
+        if(!String.isBlank(afterId)&&!safeRemoteId(afterId))throw error('Cursor remoto inválido.');
         String soql='SELECT Id, ApexClass.Name, ApexClass.NamespacePrefix, MethodName, Outcome, Message, StackTrace FROM ApexTestResult WHERE AsyncApexJobId = \''
             +run.RemoteJobId__c+'\' AND IsTestSetup = false';
         if (!String.isBlank(afterId)) soql+=' AND Id > \''+afterId+'\'';
@@ -503,6 +541,9 @@ public with sharing class DTO_ExecutionController {
     // Tooling may return a short batch even when the SOQL LIMIT is small.
     // Follow only known, relative query locators within the same Named Credential.
     private static List<Object> detailQuery(DTO_TestExecution__c run,String soql) {
+        return detailQuery(run,soql,201);
+    }
+    private static List<Object> detailQuery(DTO_TestExecution__c run,String soql,Integer maxRows) {
         String path='/services/data/v67.0/tooling/query?q='+EncodingUtil.urlEncode(soql,'UTF-8');
         List<Object> allRows=new List<Object>();
         Set<String> seen=new Set<String>();
@@ -514,7 +555,7 @@ public with sharing class DTO_ExecutionController {
             if(response.getStatusCode()!=200)throw error('Consulta de detalhes falhou (HTTP '+response.getStatusCode()+').');
             Map<String,Object> data=(Map<String,Object>)JSON.deserializeUntyped(response.getBody());
             List<Object> rows=(List<Object>)data.get('records');
-            if(rows==null||allRows.size()+rows.size()>201)throw error('Página remota inválida.');
+            if(rows==null||allRows.size()+rows.size()>maxRows)throw error('Página remota inválida.');
             allRows.addAll(rows);
             if(data.get('done')==true)return allRows;
             path=(String)data.get('nextRecordsUrl');
@@ -528,13 +569,19 @@ public with sharing class DTO_ExecutionController {
     // Independent lightweight keyset scan. Method identity is adjacent across
     // page boundaries, so exact duplicate detection needs only one persisted key.
     public static Map<String,Object> evidenceForArchive(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup){
+        return evidenceForArchive(run,position,setup,600);
+    }
+    public static Map<String,Object> evidenceForArchive(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup,Integer pageSize){
         DTO_TestTarget__c target=loadTarget(run.Target__c);
         if(target.Organization__r==null || target.NamedCredential__c!=run.CredentialSnapshot__c ||
             DTO_TestRunner.canonicalOrg(target.Organization__r.Flosum__Organisation_ID__c)!=run.OrgIdSnapshot__c)
             throw error('Configuração do target alterada.');
-        return readEvidence(run,position,setup);
+        return readEvidence(run,position,setup,pageSize==200?200:600);
     }
     @TestVisible private static Map<String,Object> readEvidence(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup){
+        return readEvidence(run,position,setup,200);
+    }
+    private static Map<String,Object> readEvidence(DTO_TestExecution__c run,Map<String,Object> position,Boolean setup,Integer pageSize){
         if(!DTO_TestRunner.validRemoteJob(run.RemoteJobId__c)||!DTO_TestRunner.validCredential(run.CredentialSnapshot__c))
             throw error('Identificador de execução inválido.');
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
@@ -559,17 +606,17 @@ public with sharing class DTO_ExecutionController {
                 q+=' AND (ApexClassId > \''+lastClass+'\' OR (ApexClassId = \''+lastClass+'\' AND (MethodName > \''+method+'\' OR (MethodName = \''+method+'\' AND Id > \''+lastId+'\'))))';
             }
         }
-        q+=setup?' ORDER BY Id LIMIT 201':' ORDER BY ApexClassId, MethodName, Id LIMIT 201';
-        List<Object> rows=detailQuery(run,q);
+        q+=(setup?' ORDER BY Id LIMIT ':' ORDER BY ApexClassId, MethodName, Id LIMIT ')+String.valueOf(pageSize+1);
+        List<Object> rows=detailQuery(run,q,pageSize+1);
         List<Object> kept=new List<Object>();
         Set<String> ids=new Set<String>();
-        for(Integer i=0;i<rows.size()&&i<200;i++){
+        for(Integer i=0;i<rows.size()&&i<pageSize;i++){
             Map<String,Object> row=(Map<String,Object>)rows[i];
             String id=(String)row.get('Id');
             if(!safeRemoteId(id)||id==lastId||ids.contains(id)||row.get('IsTestSetup')!=setup)throw error('Página remota inválida.');
             ids.add(id);kept.add(row);
         }
-        return new Map<String,Object>{'items'=>kept,'more'=>rows.size()==201,'summary'=>summary};
+        return new Map<String,Object>{'items'=>kept,'more'=>rows.size()==pageSize+1,'summary'=>summary};
     }
 
     // Live target coverage, deliberately not attributed to a historical execution.

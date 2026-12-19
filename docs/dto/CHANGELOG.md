@@ -1,3 +1,6 @@
+## 1.0.3 — candidate
+- Polling adaptativo (1s nos últimos cinco), transição terminal, lotes adaptativos de arquivos, auditoria independente e métricas do worker.
+
 ## 1.0.2 — candidate
 - Reconciliación/Reconciliação independente de resultados individuais, paginação resiliente, auditoria de @TestSetup e retomada por checkpoint. Validação e homologação pendentes.
 

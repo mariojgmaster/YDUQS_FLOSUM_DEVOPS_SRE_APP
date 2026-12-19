@@ -1,5 +1,8 @@
 public with sharing class DTO_ResultArchive implements Queueable, Database.AllowsCallouts {
     private static final Integer MAX_PAGES=200;
+    @TestVisible private static Integer pageBudget(Map<String,Object> m){
+        return m.get('batchLimit')==null?4:Math.max(1,Math.min(4,n(m.get('batchLimit'))));
+    }
     private static final Integer MAX_PAGE_BYTES=2000000;
     private static final Integer MAX_EVIDENCE_ROWS=20000;
     private Id executionId;
@@ -69,7 +72,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         Map<String,Object> decision=m.get('decision')==null?new Map<String,Object>():(Map<String,Object>)m.get('decision');
         return new Map<String,Object>{'state'=>state(m),'count'=>n(m.get('count')),
             'pages'=>pages(m).size(),'expected'=>planned(run,m),'message'=>m.get('message'),
-            'phase'=>phase(m),'reason'=>decision.get('reason'),'setupFailed'=>decision.get('setupFailed'),
+            'phase'=>phase(m),'workers'=>n(m.get('workerCount')),'workerElapsedMs'=>m.get('workerElapsedMs'),'lastWorkerMs'=>m.get('lastWorkerMs'),'lastWorkerAt'=>m.get('lastWorkerAt'),'reason'=>decision.get('reason'),'setupFailed'=>decision.get('setupFailed'),
             'setupCount'=>decision.get('setupCount'),'duplicates'=>decision.get('duplicates'),'observedClasses'=>decision.get('observedClasses'),
             'remoteCompleted'=>m.get('originalCompleted'),'remoteFailed'=>m.get('originalFailed'),
             'lastErrorCode'=>m.get('lastErrorCode'),'recoverable'=>DTO_TestRunner.validRemoteJob((String)run.getPopulatedFieldsAsMap().get('RemoteJobId__c'))&&needsRecovery(run)};
@@ -132,7 +135,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             Map<String,Object> m=manifest(run);
             if(!ownsLease(m,token))return;
             m.put('state','Paused');m.put('lease',null);m.put('job',null);
-            m.put('lastErrorCode','WORKER_LIMIT_OR_FAILURE');m.put('lastErrorAt',System.now());
+            m.put('batchLimit',1);m.put('lastErrorCode','WORKER_LIMIT_OR_FAILURE');m.put('lastErrorAt',System.now());
             m.put('message','Worker interrompido; checkpoint preservado.');
             save(run,m);
             retryCheckpoint(id);
@@ -149,6 +152,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
     }
     public void execute(QueueableContext context){
         Savepoint sp;
+        Long workerStarted=System.now().getTime();
         if(!Test.isRunningTest())System.attachFinalizer(new ArchiveFinalizer(executionId,lease));
         try{
             DTO_TestExecution__c run=DTO_ExecutionController.getDetailRun(branchId,executionId);
@@ -157,15 +161,16 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             upgrade(run,m);
             String cursor=(String)m.get('cursor'),stage=phase(m);
             Map<String,Object> page;
+            List<Map<String,Object>> batch;
             // Remote GETs always precede any DML. Local audit reads a single
             // immutable page, never all messages/stack traces into the heap.
-            if(stage=='archive')page=DTO_ExecutionController.remoteDetailsForArchive(run,cursor);
+            if(stage=='archive')batch=DTO_ExecutionController.remoteDetailsBatch(run,cursor,Math.min(pageBudget(m),MAX_PAGES-pages(m).size()));
             else if(stage=='localAudit'){
                 Integer ordinal=n(m.get('localAuditedPages'));
                 if(ordinal<pages(m).size())page=readStoredPage(run,m,ordinal);
             }else if(stage=='methodsAudit'||stage=='setupAudit'){
                 String key=stage=='setupAudit'?'setupEvidence':'remoteEvidence';
-                page=DTO_ExecutionController.evidenceForArchive(run,evidence(m,key),stage=='setupAudit');
+                page=DTO_ExecutionController.evidenceForArchive(run,evidence(m,key),stage=='setupAudit',pageBudget(m)==1?200:600);
             }else throw new ArchiveException('ARCHIVE_PHASE_INVALID');
             DTO_TestExecution__c current=owned(executionId,true);
             m=manifest(current);
@@ -173,7 +178,9 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
             upgrade(current,m);
             if(stage!=phase(m))return;
             sp=Database.setSavepoint();
-            if(stage=='archive')appendPage(current,m,page,cursor);
+            if(stage=='archive'){
+                appendBatch(current,m,batch,cursor);
+            }
             else if(stage=='localAudit'){
                 if(page!=null){
                     addStoredEvidence(m,(List<Object>)page.get('items'));
@@ -182,6 +189,11 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                 if(n(m.get('localAuditedPages'))>=pages(m).size())m.put('phase','methodsAudit');
                 m.put('message','Verificando integridade das páginas existentes.');
             }else consumeEvidence(current,m,page,stage=='setupAudit');
+            m.put('workerCount',n(m.get('workerCount'))+1);
+            Long workerMs=System.now().getTime()-workerStarted;
+            m.put('lastWorkerMs',workerMs);
+            m.put('workerElapsedMs',(m.get('workerElapsedMs')==null?0L:Decimal.valueOf(String.valueOf(m.get('workerElapsedMs'))).longValue())+workerMs);
+            m.put('lastWorkerAt',System.now());
             m.put('recoveryAttempts',0);m.remove('lastErrorCode');
             if(state(m)=='Collecting'){
                 if(Test.isRunningTest() || (AsyncInfo.hasMaxStackDepth() && AsyncInfo.getCurrentQueueableStackDepth()>=AsyncInfo.getMaximumQueueableStackDepth())){
@@ -210,7 +222,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
                         else if(msg!=null&&msg.contains('target alterada'))code='TARGET_CONFIGURATION';
                         else if(msg!=null&&msg.contains('Página'))code='REMOTE_PAGE_INVALID';
                     }
-                    m.put('lastErrorCode',code);
+                    m.put('batchLimit',1);m.put('lastErrorCode',code);
                     m.put('message','Coleta pausada ('+code+', '+phase(m)+', '+n(m.get('count'))+' métodos). Retome o mesmo job.');
                     save(current,m);
                     retryCheckpoint(current.Id);
@@ -229,7 +241,7 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
         Map<String,Object> e=evidence(m,setup?'setupEvidence':'remoteEvidence');
         List<Object> rows=(List<Object>)page.get('items');
         Map<String,Object> summary=(Map<String,Object>)page.get('summary');
-        if(rows==null||rows.size()>200||n(e.get('count'))+rows.size()>MAX_EVIDENCE_ROWS||
+        if(rows==null||rows.size()>600||n(e.get('count'))+rows.size()>MAX_EVIDENCE_ROWS||
             (page.get('more')==true&&rows.isEmpty()))throw new ArchiveException('EVIDENCE_PAGE_INVALID');
         for(Object raw:rows)DTO_ResultReconciler.addRemote(e,(Map<String,Object>)raw,setup);
         m.put('latestSummary',summary);
@@ -282,6 +294,15 @@ public with sharing class DTO_ResultArchive implements Queueable, Database.Allow
     private static void save(DTO_TestExecution__c run,Map<String,Object> m){
         run.SnapshotManifest__c=JSON.serialize(m);
         update as system run;
+    }
+    @TestVisible private static void appendBatch(DTO_TestExecution__c run,Map<String,Object> m,List<Map<String,Object>> batch,String cursor){
+        if(batch==null||batch.isEmpty()||batch.size()>4)throw new ArchiveException('ARCHIVE_BATCH_INVALID');
+        String next=cursor;
+        for(Integer i=0;i<batch.size();i++){
+            appendPage(run,m,batch[i],next);
+            next=(String)batch[i].get('nextCursor');
+            if(i<batch.size()-1&&(next==null||phase(m)!='archive'))throw new ArchiveException('ARCHIVE_BATCH_CURSOR');
+        }
     }
     @TestVisible private static void appendPage(DTO_TestExecution__c run,Map<String,Object> m,Map<String,Object> page,String cursor){
         if(state(m)!='Collecting'||!same((String)m.get('cursor'),cursor)||pages(m).size()>=MAX_PAGES)

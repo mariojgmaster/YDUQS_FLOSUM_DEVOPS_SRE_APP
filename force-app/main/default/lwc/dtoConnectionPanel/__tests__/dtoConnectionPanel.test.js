@@ -116,14 +116,17 @@ describe('I2 Branch launch and persisted progress',()=>{
   expect(e.shadowRoot.textContent).toContain('7 / 32 métodos');expect(e.shadowRoot.textContent).toContain('último progresso confirmado');
   jest.advanceTimersByTime(5000);await flush();expect(branchLiveProgress).toHaveBeenCalledTimes(2);
  });
- it('keeps terminal remote samples refreshing until the local outcome is recorded',async()=>{
+ it('stops remote polling after terminal sample, then updates from durable local outcome',async()=>{
   jest.useFakeTimers();
   branchPanelState.mockResolvedValue({run:{...doneRun,state:'Running',enqueued:3258,completed:3216,methodState:'NotArchived'},pendingCount:1});
   branchLiveProgress.mockResolvedValueOnce({available:true,remoteState:'Completed',enqueued:3258,completed:3216,failed:0,remoteDurationMs:971000})
     .mockResolvedValueOnce({available:true,remoteState:'Completed',enqueued:3258,completed:3258,failed:0,remoteDurationMs:971000});
   const e=mount();await flush();expect(e.shadowRoot.textContent).toContain('Finalizando');expect(e.shadowRoot.textContent).toContain('98%');
   for(let i=0;i<3;i++){jest.advanceTimersByTime(5000);await flush();}
-  expect(branchLiveProgress).toHaveBeenCalledTimes(2);expect(e.shadowRoot.textContent).toContain('100%');
+  expect(branchLiveProgress).toHaveBeenCalledTimes(1);expect(e.shadowRoot.textContent).toContain('98%');
+  branchPanelState.mockResolvedValue({run:{...doneRun,state:'Passed',enqueued:3258,completed:3258,methodState:'Complete'},pendingCount:0});
+  jest.advanceTimersByTime(5000);await flush();expect(e.shadowRoot.textContent).toContain('Passed');
+  expect(branchLiveProgress).toHaveBeenCalledTimes(1);
   expect(startExecution).not.toHaveBeenCalled();
  });
  it('automatically reconciles a stale monitor once per minute without starting tests',async()=>{
