@@ -40,7 +40,9 @@ assert.equal(panel.progressPercent,98);
 remote={...remote,completed:3258};
 panel.lastTerminalRead=Date.now()-16000;
 await panel.refreshLive(0,0);
-assert.equal(panel.progressPercent,100);
+assert.equal(panel.progressPercent,98);
+assert.equal(calls.live.length,1);
+assert.equal(panel.timelineSteps[2].state,"done");
 panel.run={...panel.run,state:'CompletedUnverified',completed:3216,methodState:'Incomplete'};
 assert.ok(panel.diagnosticText.includes('42 métodos'));
 assert.equal(panel.progressPercent,98);
@@ -50,7 +52,7 @@ await panel.recoverIfStalled(0);
 await panel.recoverIfStalled(0);
 assert.equal(calls.recover.length,1);
 assert.equal(calls.recover[0].manual,false);
-console.log('PASS: Abort consent, terminal revalidation, 42 missing methods, recovery throttle.');
+console.log('PASS: Abort consent, sticky terminal status, 42 missing methods, recovery throttle.');
 panel.run={...panel.run,state:'CompletedUnverified',methodState:'Collecting',archiveRecoverable:true,archiveMessage:'Reconciliando métodos: 6000 registros.',enqueued:6000,completed:5900};
 assert.equal(panel.stateLabel,'Reconciliando');
 assert.ok(panel.diagnosticText.includes('6000'));
@@ -61,3 +63,16 @@ panel.run={...panel.run,state:'Passed',methodState:'Complete',completed:6000,arc
 assert.equal(panel.progressPercent,100);
 assert.equal(panel.stateLabel,'Passed');
 console.log('PASS: 6000-method reconciliation status and foreground retry throttle.');
+
+panel.live=undefined;
+panel.liveUnavailable=false;
+for(const [total,done,ms] of [[6000,0,20000],[6000,4200,20000],[6000,4800,10000],[6000,5500,5000],[6000,5950,3000],[6000,5995,1000],[10000,9996,1000],[32,10,5000]]){
+    panel.run={state:'Running',enqueued:total,completed:done};
+    assert.equal(panel.pollInterval,ms);
+}
+panel.run={state:'CompletedUnverified',methodState:'Collecting',archivePhase:'archive',archiveCount:2450,archiveExpected:3466};
+assert.equal(panel.timelineSteps[3].percent,70);
+assert.equal(panel.timelineSteps[2].state,'done');
+panel.run={state:'Running',enqueued:6000,completed:5995};
+panel.liveUnavailable=true;assert.equal(panel.pollInterval,15000);
+console.log('PASS: adaptive polling including 1s, outage backoff, and archive progress.');

@@ -630,4 +630,33 @@ private class DTO_ExecutionControllerTest {
         System.assertEquals(false,evidence.get('more'));
         System.assertEquals(6000,((Map<String,Object>)evidence.get('summary')).get('MethodsEnqueued'));
     }
+    private class BatchDetailsMock implements HttpCalloutMock {
+        Integer queries=0;
+        public HttpResponse respond(HttpRequest req){
+            String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
+            HttpResponse r=new HttpResponse();r.setStatusCode(200);
+            if(url.contains('FROM Organization'))r.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            else if(url.contains('FROM ApexTestRunResult'))r.setBody('{"done":true,"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":151,"MethodsCompleted":151,"MethodsFailed":0}]}');
+            else{
+                System.assert(url.contains('LIMIT 51'));
+                if(queries>0)System.assert(url.contains('07M'+String.valueOf(queries*50).leftPad(12,'0')));
+                List<Object> rows=new List<Object>();
+                for(Integer n=queries*50+1;n<=Math.min(151,queries*50+51);n++)
+                    rows.add(new Map<String,Object>{'Id'=>'07M'+String.valueOf(n).leftPad(12,'0'),'ApexClass'=>new Map<String,Object>{'Name'=>'ExampleTest'},'MethodName'=>'m'+n,'Outcome'=>'Pass'});
+                queries++;
+                r.setBody(JSON.serialize(new Map<String,Object>{'done'=>true,'records'=>rows}));
+            }
+            return r;
+        }
+    }
+    @IsTest static void readsFourPagesWithOneVerifiedSummary(){
+        Test.setMock(HttpCalloutMock.class,new BatchDetailsMock());
+        Integer baselineCalls=Limits.getCallouts();
+        List<Map<String,Object>> batch=DTO_ExecutionController.readDetailsBatch(detailRun(),null,4);
+        System.assertEquals(4,batch.size());
+        System.assertEquals(6,Limits.getCallouts()-baselineCalls);
+        System.assertEquals(50,((List<Map<String,Object>>)batch[0].get('items')).size());
+        System.assertEquals(1,((List<Map<String,Object>>)batch[3].get('items')).size());
+        System.assertEquals(null,batch[3].get('nextCursor'));
+    }
 }

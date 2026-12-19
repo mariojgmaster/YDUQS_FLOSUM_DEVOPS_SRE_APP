@@ -1,7 +1,7 @@
 public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCallouts {
     private static final String API = '/services/data/v67.0';
     private static final Integer MAX_POLLS = 30;
-    private static final Integer REQUIRED_TERMINAL_SAMPLES = 3;
+    private static final Integer REQUIRED_TERMINAL_SAMPLES = 2;
     private static final Integer ABORT_PAGE = 4;
     private static final Integer ABORT_PASSES = 3;
     private Id executionId;
