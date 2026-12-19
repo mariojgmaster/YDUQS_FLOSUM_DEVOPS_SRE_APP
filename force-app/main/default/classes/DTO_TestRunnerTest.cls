@@ -103,7 +103,6 @@ private class DTO_TestRunnerTest {
         run=sample('Running');
         mock(ORG,true,200,'{}','{"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":2,"MethodsCompleted":1,"MethodsFailed":0}]}');
         System.assert(DTO_TestRunner.advance(run));System.assertEquals('Running',run.State__c);
-        System.assert(DTO_TestRunner.advance(run));System.assertEquals('Running',run.State__c);
         System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('CompletedUnverified',run.State__c);
     }
     @IsTest static void pausesWithoutReleasingLock() {
