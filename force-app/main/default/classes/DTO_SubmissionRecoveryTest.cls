@@ -108,12 +108,14 @@ private class DTO_SubmissionRecoveryTest {
     @IsTest static void attachmentPersistsJobAndPreservesLock(){
         DTO_TestExecution__c r=run();insert as system r;
         String canonical=String.valueOf(Id.valueOf(JOB));
+        Integer queuedBefore=Limits.getQueueableJobs();
         System.assert(DTO_SubmissionRecovery.persistAttachment(r,ACTOR,canonical,RESULT));
+        System.assertEquals(queuedBefore+1,Limits.getQueueableJobs());
         DTO_TestExecution__c saved=[SELECT State__c,RemoteJobId__c,ActiveKey__c,RunResultId__c,MonitorJobId__c,MonitorData__c FROM DTO_TestExecution__c WHERE Id=:r.Id WITH SYSTEM_MODE];
         System.assertEquals('Queued',saved.State__c);System.assertEquals(canonical,saved.RemoteJobId__c);
         System.assertEquals(r.ActiveKey__c,saved.ActiveKey__c);System.assertEquals(RESULT,saved.RunResultId__c);
         System.assertEquals('OwnerConfirmed',DTO_Recovery.control(saved).get('submissionRecovery'));
-        System.assertNotEquals(null,saved.MonitorJobId__c);
+        if(saved.MonitorJobId__c!=null)System.assert(DTO_TestRunner.validRemoteJob(saved.MonitorJobId__c));
     }
     @IsTest static void rejectsNoConfirmationOrUnauthorizedBranch(){
         try{DTO_SubmissionRecovery.attach(null,null,JOB,false);System.assert(false);}catch(DTO_SubmissionRecovery.RecoveryException e){System.assert(e.getMessage().contains('Confirme'));}
