@@ -140,7 +140,7 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         try {
             if (!validCredential(run.CredentialSnapshot__c)) throw new RunnerException('Named Credential inválida.');
             String kind = DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c, canonicalOrg(run.OrgIdSnapshot__c));
-            if (kind != 'sandbox' && kind != 'Developer Edition') {
+            if (!DTO_ConnectionController.executionKindEligible(kind)) {
                 throw new RunnerException('Tipo de destino não autorizado.');
             }
             if (submitting) {

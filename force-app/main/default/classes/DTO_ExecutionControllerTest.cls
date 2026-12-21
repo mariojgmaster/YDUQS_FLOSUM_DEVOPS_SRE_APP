@@ -240,8 +240,7 @@ private class DTO_ExecutionControllerTest {
         try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001','bad cursor');System.assert(false);}
         catch(AuraHandledException e){System.assert(e.getMessage().contains('Cursor'));}
         Test.setMock(HttpCalloutMock.class,new CoverageMock(0,true,false,false));
-        try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);System.assert(false);}
-        catch(AuraHandledException e){System.assert(e.getMessage().contains('não autorizado'));}
+        System.assertEquals('ApexCodeCoverageAggregate',DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null).get('source'));
         Test.setMock(HttpCalloutMock.class,new CoverageMock(1,false,true,false));
         try{DTO_ExecutionController.readCoverage('DTO_Test','00D000000000001',null);System.assert(false);}
         catch(AuraHandledException e){System.assert(e.getMessage().contains('inválida'));}
@@ -501,16 +500,18 @@ private class DTO_ExecutionControllerTest {
             return result;
         }
     }
-    @IsTest static void branchLauncherIdentityGateRejectsProductionBeforeDml() {
+    @IsTest static void branchLauncherIdentityGateAllowsVerifiedProductionBeforeDml() {
         DTO_TestExecution__c draft=new DTO_TestExecution__c(CredentialSnapshot__c='DTO_Test',OrgIdSnapshot__c='00D000000000001');
         Test.setMock(HttpCalloutMock.class,new PanelIdentityMock(true));
         DTO_ExecutionController.verifyExecutionOrg(draft);
         Test.setMock(HttpCalloutMock.class,new PanelIdentityMock(false));
-        try {DTO_ExecutionController.verifyExecutionOrg(draft);System.assert(false);}
-        catch(AuraHandledException ex){System.assert(ex.getMessage().contains('bloqueada'));}
+        DTO_ExecutionController.verifyExecutionOrg(draft);
+        DTO_TestExecution__c otherOrg=new DTO_TestExecution__c(CredentialSnapshot__c='DTO_Test',OrgIdSnapshot__c='00D000000000002');
+        try {DTO_ExecutionController.verifyExecutionOrg(otherOrg);System.assert(false);}
+        catch(AuraHandledException ex){System.assert(ex.getMessage().contains('não confirmado'));}
     }
     private class LiveProgressMock implements HttpCalloutMock {
-        String status;Integer done;Boolean wrongOrg;Boolean empty;
+        String status;Integer done;Boolean wrongOrg;Boolean empty;Boolean production=false;
         LiveProgressMock(String status,Integer done,Boolean wrongOrg,Boolean empty) {
             this.status=status;this.done=done;this.wrongOrg=wrongOrg;this.empty=empty;
         }
@@ -520,7 +521,7 @@ private class DTO_ExecutionControllerTest {
             HttpResponse result=new HttpResponse();result.setStatusCode(200);
             if(url.contains('FROM Organization')){
                 result.setBody(JSON.serialize(new Map<String,Object>{'records'=>new List<Object>{
-                    new Map<String,Object>{'Id'=>wrongOrg?'00D000000000002':'00D000000000001','IsSandbox'=>true,'OrganizationType'=>'Enterprise Edition'}
+                    new Map<String,Object>{'Id'=>wrongOrg?'00D000000000002':'00D000000000001','IsSandbox'=>!production,'OrganizationType'=>'Enterprise Edition'}
                 }}));
             }else{
                 System.assert(url.contains('FROM ApexTestRunResult'));
@@ -545,7 +546,7 @@ private class DTO_ExecutionControllerTest {
         System.assertEquals(32,first.get('enqueued'));
         System.assertNotEquals(null,first.get('elapsedMs'));
         System.assertEquals(null,first.get('remoteDurationMs'));
-        Test.setMock(HttpCalloutMock.class,new LiveProgressMock('Completed',32,false,false));
+        LiveProgressMock productionMock=new LiveProgressMock('Completed',32,false,false);productionMock.production=true;Test.setMock(HttpCalloutMock.class,productionMock);
         Map<String,Object> last=DTO_ExecutionController.readLiveSummary(run);
         System.assertEquals('Completed',last.get('remoteState'));
         System.assertEquals(8250L,last.get('remoteDurationMs'));
@@ -612,7 +613,7 @@ private class DTO_ExecutionControllerTest {
         public HttpResponse respond(HttpRequest req){
             String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
             HttpResponse response=new HttpResponse();response.setStatusCode(200);
-            if(url.contains('FROM Organization'))response.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            if(url.contains('FROM Organization'))response.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":false,"OrganizationType":"Enterprise Edition"}]}');
             else if(url.contains('FROM ApexTestRunResult'))response.setBody('{"done":true,"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":6000,"MethodsCompleted":5900,"MethodsFailed":0}]}');
             else if(url.endsWith('/tooling/query/01gSynthetic-200'))response.setBody('{"done":true,"records":[{"Id":"07M000000000002","ApexClassId":"01p000000000001","MethodName":"testB","Outcome":"Pass","IsTestSetup":false}]}');
             else{
@@ -631,11 +632,11 @@ private class DTO_ExecutionControllerTest {
         System.assertEquals(6000,((Map<String,Object>)evidence.get('summary')).get('MethodsEnqueued'));
     }
     private class BatchDetailsMock implements HttpCalloutMock {
-        Integer queries=0;
+        Integer queries=0;Boolean production=false;
         public HttpResponse respond(HttpRequest req){
             String url=EncodingUtil.urlDecode(req.getEndpoint(),'UTF-8');
             HttpResponse r=new HttpResponse();r.setStatusCode(200);
-            if(url.contains('FROM Organization'))r.setBody('{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
+            if(url.contains('FROM Organization'))r.setBody(production?'{"records":[{"Id":"00D000000000001","IsSandbox":false,"OrganizationType":"Enterprise Edition"}]}':'{"records":[{"Id":"00D000000000001","IsSandbox":true}]}');
             else if(url.contains('FROM ApexTestRunResult'))r.setBody('{"done":true,"records":[{"Id":"05m000000000001","Status":"Completed","MethodsEnqueued":151,"MethodsCompleted":151,"MethodsFailed":0}]}');
             else{
                 System.assert(url.contains('LIMIT 51'));
@@ -657,6 +658,12 @@ private class DTO_ExecutionControllerTest {
         System.assertEquals(6,Limits.getCallouts()-baselineCalls);
         System.assertEquals(50,((List<Map<String,Object>>)batch[0].get('items')).size());
         System.assertEquals(1,((List<Map<String,Object>>)batch[3].get('items')).size());
+        System.assertEquals(null,batch[3].get('nextCursor'));
+        BatchDetailsMock productionMock=new BatchDetailsMock();productionMock.production=true;
+        Test.setMock(HttpCalloutMock.class,productionMock);
+        baselineCalls=Limits.getCallouts();
+        batch=DTO_ExecutionController.readDetailsBatch(detailRun(),null,4);
+        System.assertEquals(4,batch.size());System.assertEquals(7,Limits.getCallouts()-baselineCalls);
         System.assertEquals(null,batch[3].get('nextCursor'));
     }
 }

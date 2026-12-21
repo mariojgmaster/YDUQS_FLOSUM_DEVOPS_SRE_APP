@@ -23,6 +23,11 @@ it('lists inactive targets and RM can only verify connectivity explicitly',async
  probe.mockResolvedValue({connected:true,kind:'sandbox',executionEligible:false,checkedAt:'2026-12-17T12:00:00Z'});button(e,'Testar').click();await flush();
  expect(probe).toHaveBeenCalledWith({targetId:'t1'});expect(e.shadowRoot.textContent).toContain('Execução bloqueada');expect(save).not.toHaveBeenCalled();
 });
+it('shows production connectivity and nonblocking warning',async()=>{
+ list.mockResolvedValue({items:[{...row,enabled:true,name:'PRODUÇÃO'}],nextCursor:null});
+ const e=await mount();probe.mockResolvedValue({connected:true,kind:'não sandbox',production:true,executionEligible:true,checkedAt:'2026-12-17T12:00:00Z'});
+ button(e,'Testar').click();await flush();expect(e.shadowRoot.textContent).toContain('Conectado');expect(e.shadowRoot.textContent).toContain('Atenção: Produção');expect(e.shadowRoot.textContent).not.toContain('Execução bloqueada');
+});
 it('admin edits a target with optimistic version and no automatic callout',async()=>{
  caps.mockResolvedValue({admin:true});save.mockResolvedValue('t1');const e=await mount();button(e,'Editar').click();await flush();
  expect(orgs).toHaveBeenCalled();const name=field(e,'Nome do target');name.value='UAT updated';name.dispatchEvent(new CustomEvent('change'));await flush();
