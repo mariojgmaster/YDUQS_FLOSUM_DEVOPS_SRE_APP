@@ -96,10 +96,10 @@ public without sharing class DTO_SubmissionRecovery {
         // The bounded window is only a candidate search, never proof of identity.
         Datetime earliest=run.CreatedDate,latest=run.LastModifiedDate;
         if(earliest==null)throw fail('Horário da solicitação indisponível.');
-        Datetime end=earliest.addMinutes(3);
-        if(latest!=null&&latest.addMinutes(2)>end)end=latest.addMinutes(2);
-        if(end>earliest.addMinutes(30))end=earliest.addMinutes(30);
-        return new List<Datetime>{earliest.addSeconds(-5),end};
+        Datetime windowEnd=earliest.addMinutes(3);
+        if(latest!=null&&latest.addMinutes(2)>windowEnd)windowEnd=latest.addMinutes(2);
+        if(windowEnd>earliest.addMinutes(30))windowEnd=earliest.addMinutes(30);
+        return new List<Datetime>{earliest.addSeconds(-5),windowEnd};
     }
     private static String literal(Datetime dt){return dt.formatGMT('yyyy-MM-dd\'T\'HH:mm:ss\'Z\'');}
     private static List<Object> query(DTO_TestExecution__c run,String path,String soql,Integer maxRows){
