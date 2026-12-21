@@ -127,7 +127,7 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
         try{
             const result=await branchProbe({branchId,targetId});
             if(g!==this.generation||pg!==this.probeGeneration||targetId!==this.selected)return;
-            this.probeState=result?.executable===true?'ready':'blocked';
+            this.probeState=result?.executable===true?(result?.production===true?'production':'ready'):'blocked';
             this.probeMessage=result?.executable===true?'Conexão validada. Identidade e Tooling API confirmadas.':'Target não autorizado para execução.';
         }catch(e){
             if(g!==this.generation||pg!==this.probeGeneration||targetId!==this.selected)return;
@@ -143,7 +143,8 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get expandLabel(){return this.expanded?'Recolher':'Executar testes';}
     get expandIcon(){return this.expanded?'utility:chevronup':'utility:chevrondown';}
     get probeChecking(){return this.probeState==='checking';}
-    get probeReady(){return this.probeState==='ready';}
+    get probeReady(){return this.probeState==='ready'||this.probeState==='production';}
+    get probeProduction(){return this.probeState==='production';}
     get probeProblem(){return this.probeState==='failed'||this.probeState==='blocked';}
     get targetEmpty(){return !this.options.length&&!this.loadingTargets;}
     get startDisabled(){return !this.authorized||this.submitting||this.uncertainSubmission||!this.selected||!this.probeReady||

@@ -78,11 +78,12 @@ private class DTO_ConnectionControllerTest {
         System.assert(DTO_ConnectionController.probe('DTO_Test',ORG).contains('Developer Edition'));
         System.assertEquals(3,mock.calls);
     }
-    @IsTest static void classifiesCorporateProductionWithoutAuthorizingIt() {
+    @IsTest static void classifiesCorporateProductionAndShowsWarning() {
         RemoteMock mock = new RemoteMock(ORG,200,false);
         mock.edition='Enterprise Edition';
         Test.setMock(HttpCalloutMock.class,mock);
         System.assertEquals('não sandbox',DTO_ConnectionController.verifiedOrgKind('DTO_Test',ORG));
+        System.assert(DTO_ConnectionController.probe('DTO_Test',ORG).contains('Atenção: execução em Produção'));
     }
     @IsTest static void reportsUnknownEditionWithoutGuessing() {
         RemoteMock mock = new RemoteMock(ORG,200,false);
@@ -144,7 +145,13 @@ private class DTO_ConnectionControllerTest {
         try{DTO_ConnectionController.validateTargetInput('Test',UserInfo.getUserId(),'DTO_Test',true);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('organização'));}
         try{DTO_ConnectionController.validateTargetInput('Test',orgId,'Bad/path',true);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('Credential'));}
         try{DTO_ConnectionController.validateTargetInput('Test',orgId,'DTO_Test',null);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('ativo'));}
-        System.assertEquals(false,DTO_ConnectionController.probeResult('não sandbox',true).get('executionEligible'));
+        Map<String,Object> prod=DTO_ConnectionController.probeResult('não sandbox',true);
+        System.assertEquals(true,prod.get('executionEligible'));System.assertEquals(true,prod.get('production'));
+        System.assertEquals(false,DTO_ConnectionController.probeResult('não sandbox',false).get('executionEligible'));
+        System.assertEquals(false,DTO_ConnectionController.probeResult('sandbox',true).get('production'));
+        System.assertEquals(false,DTO_ConnectionController.probeResult('Developer Edition',true).get('production'));
+        System.assertEquals(false,DTO_ConnectionController.executionKindEligible(null));
+        System.assertEquals(false,DTO_ConnectionController.executionKindEligible('unknown'));
         System.assertEquals(false,DTO_ConnectionController.probeResult('sandbox',false).get('executionEligible'));
         System.assertEquals(true,DTO_ConnectionController.probeResult('Developer Edition',true).get('executionEligible'));
     }
@@ -202,6 +209,20 @@ private class DTO_ConnectionControllerTest {
             System.assertEquals(true,result.get('connected'));System.assertEquals(false,result.get('executionEligible'));System.assertEquals(2,mock.calls);
             mock=new RemoteMock(org.Flosum__Organisation_ID__c,403,true);Test.setMock(HttpCalloutMock.class,mock);
             try{DTO_ConnectionController.probeManagedTarget(t.Id);System.assert(false);}catch(AuraHandledException e){System.assert(e.getMessage().contains('403'));}
+            Test.stopTest();
+        }
+    }
+    @IsTest(SeeAllData=true) static void activeProductionTargetReturnsStructuredWarning(){
+        System.runAs(adminActor()){
+            Flosum__Organisation__c org=visibleOrganization();
+            DTO_TestTarget__c t=new DTO_TestTarget__c(Name='DTO production probe fixture',Organization__c=org.Id,Enabled__c=true,NamedCredential__c='DTO_Test');insert as system t;
+            Test.startTest();
+            RemoteMock mock=new RemoteMock(org.Flosum__Organisation_ID__c,200,false);
+            mock.edition='Enterprise Edition';Test.setMock(HttpCalloutMock.class,mock);
+            Map<String,Object> result=DTO_ConnectionController.activeTargetProbe(t.Id);
+            System.assertEquals(true,result.get('connected'));System.assertEquals(true,result.get('executionEligible'));
+            System.assertEquals(true,result.get('production'));System.assert(((String)result.get('message')).contains('Atenção'));
+            System.assertEquals(3,mock.calls);
             Test.stopTest();
         }
     }

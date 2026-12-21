@@ -58,16 +58,15 @@ public with sharing class DTO_ExecutionController {
     @AuraEnabled
     public static Map<String,Object> branchProbe(Id branchId,Id targetId) {
         verifyBranch(branchId);
-        String result=DTO_ConnectionController.testConnection(targetId);
-        return new Map<String,Object>{
-            'message'=>result,'executable'=>result.endsWith('(sandbox).') || result.endsWith('(Developer Edition).')
-        };
+        Map<String,Object> result=DTO_ConnectionController.activeTargetProbe(targetId);
+        result.put('executable',result.get('executionEligible')==true);
+        return result;
     }
     @TestVisible private static void verifyExecutionOrg(DTO_TestExecution__c request) {
         try {
             String kind=DTO_ConnectionController.verifiedOrgKind(request.CredentialSnapshot__c,request.OrgIdSnapshot__c);
-            if (kind!='sandbox' && kind!='Developer Edition')
-                throw error('Execução bloqueada: target não é sandbox nem Developer Edition.');
+            if (!DTO_ConnectionController.executionKindEligible(kind))
+                throw error('Tipo do target não confirmado; execução bloqueada.');
         } catch (AuraHandledException ex) { throw ex; }
         catch (Exception ex) { throw error('Identidade ou tipo do target não confirmado. Nenhuma execução registrada.'); }
     }
@@ -222,7 +221,7 @@ public with sharing class DTO_ExecutionController {
             !safeRemoteId(run.RemoteJobId__c)||!run.RemoteJobId__c.startsWith('707'))
             throw error('Identificador de execução inválido.');
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
-        if(kind!='sandbox'&&kind!='Developer Edition')throw error('Tipo de target não autorizado.');
+        if(!DTO_ConnectionController.executionKindEligible(kind))throw error('Tipo de target não autorizado.');
         List<Object> rows=detailQuery(run,
             'SELECT Id, Status, MethodsEnqueued, MethodsCompleted, MethodsFailed, StartTime, EndTime FROM ApexTestRunResult WHERE AsyncApexJobId = \''
             +run.RemoteJobId__c+'\' LIMIT 2');
@@ -507,7 +506,7 @@ public with sharing class DTO_ExecutionController {
     }
     private static Map<String,Object> readDetailsSummary(DTO_TestExecution__c run){
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
-        if (kind!='sandbox' && kind!='Developer Edition') throw error('Tipo de target não autorizado.');
+        if (!DTO_ConnectionController.executionKindEligible(kind)) throw error('Tipo de target não autorizado.');
         List<Object> summaries=detailQuery(run,
             'SELECT Id, Status, StartTime, EndTime, ClassesCompleted, ClassesEnqueued, MethodsEnqueued, MethodsCompleted, MethodsFailed FROM ApexTestRunResult WHERE AsyncApexJobId = \''
             +run.RemoteJobId__c+'\' LIMIT 2');
@@ -600,7 +599,7 @@ public with sharing class DTO_ExecutionController {
         if(!DTO_TestRunner.validRemoteJob(run.RemoteJobId__c)||!DTO_TestRunner.validCredential(run.CredentialSnapshot__c))
             throw error('Identificador de execução inválido.');
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
-        if(kind!='sandbox'&&kind!='Developer Edition')throw error('Tipo de target não autorizado.');
+        if(!DTO_ConnectionController.executionKindEligible(kind))throw error('Tipo de target não autorizado.');
         List<Object> summaries=detailQuery(run,
             'SELECT Id, Status, MethodsEnqueued, MethodsCompleted, MethodsFailed, ClassesEnqueued, ClassesCompleted, StartTime, EndTime FROM ApexTestRunResult WHERE AsyncApexJobId = \''
             +run.RemoteJobId__c+'\' LIMIT 2');
@@ -667,7 +666,7 @@ public with sharing class DTO_ExecutionController {
         if(pageSize!=50&&pageSize!=200)throw error('Tamanho de página inválido.');
         if(!String.isBlank(afterId)&&!safeRemoteId(afterId)) throw error('Cursor de cobertura inválido.');
         String kind=DTO_ConnectionController.verifiedOrgKind(credential,orgId);
-        if(kind!='sandbox'&&kind!='Developer Edition') throw error('Tipo de target não autorizado.');
+        if(!DTO_ConnectionController.executionKindEligible(kind)) throw error('Tipo de target não autorizado.');
         DTO_TestExecution__c context=new DTO_TestExecution__c(CredentialSnapshot__c=credential);
         String soql='SELECT Id, ApexClassOrTriggerId, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate';
         if(!String.isBlank(afterId)) soql+=' WHERE Id > \''+afterId+'\'';

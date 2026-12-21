@@ -1,5 +1,9 @@
 ## 1.0.3 — candidate
 
+## v1.0.5 — candidata
+- Targets de Produção suportados, aviso informativo não bloqueante e política de elegibilidade unificada.
+- Mantém identidade, acesso DTO, Branch, target ativo, e confirmação de RunLocalTests; nenhuma mudança de credenciais/permissões.
+
 ## v1.0.4 — candidata
 - Timeout de submissão ampliado, ID confirmado pela resposta e diagnóstico sanitizado.
 - Recuperação de job existente em UnknownSubmission, com confirmação do proprietário, validação de identidade/escopo e bloqueio de duplicidade; sem novo POST.

@@ -82,7 +82,7 @@ public without sharing class DTO_SubmissionRecovery {
     private static String verifyRemote(DTO_TestExecution__c run){
         verifyTarget(run);
         String kind=DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
-        if(kind!='sandbox'&&kind!='Developer Edition')throw fail('Tipo de target não autorizado.');
+        if(!DTO_ConnectionController.executionKindEligible(kind))throw fail('Tipo de target não autorizado.');
         return recoveryPrincipal(run);
     }
     @TestVisible private static Datetime parseTime(Object raw){

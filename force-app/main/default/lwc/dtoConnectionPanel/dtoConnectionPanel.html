@@ -20,7 +20,7 @@
                     <c-dto-record-lookup label="Target" placeholder="Selecione…" options={options} value={selected} onchange={changeTarget} disabled={controlDisabled} required></c-dto-record-lookup>
                     <template lwc:if={loadingTargets}><p class="muted" role="status">Carregando targets…</p></template>
                     <template lwc:elseif={probeChecking}><div class="status blue" role="status"><span class="spin" aria-hidden="true"></span>Verificando conexão automaticamente…</div></template>
-                    <template lwc:elseif={probeReady}><div class="status green" role="status"><span class="status-mark" aria-hidden="true">✓</span>Conectado · Identidade confirmada</div></template>
+                    <template lwc:elseif={probeReady}><div class="status green" role="status"><span class="status-mark" aria-hidden="true">✓</span>Conectado · Identidade confirmada</div><template lwc:if={probeProduction}><div class="notice" role="status"><strong>Atenção: ambiente de Produção.</strong> A execução dos testes pode consumir capacidade do ambiente.</div></template></template>
                     <template lwc:elseif={probeProblem}><div class="notice error" role="alert">{probeMessage}<lightning-button label="Tentar novamente" variant="base" onclick={probe} disabled={submitting}></lightning-button></div></template>
                     <template lwc:else><p class="muted">Selecione manualmente um target para verificar a conectividade.</p></template>
                     <lightning-combobox label="Fase da execução" options={phases} value={phase} onchange={changePhase} disabled={fullDisabled}></lightning-combobox>

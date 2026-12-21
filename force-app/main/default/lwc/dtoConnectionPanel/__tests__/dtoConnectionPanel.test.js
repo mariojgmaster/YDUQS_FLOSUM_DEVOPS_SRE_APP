@@ -56,11 +56,20 @@ describe('I2 Branch launch and persisted progress',()=>{
   expect(startExecution).toHaveBeenCalledTimes(1);expect(startExecution).toHaveBeenCalledWith({branchId:'branch1',targetId:'target2',testLevel:'RunSpecifiedTests',phase:'Standalone',className:'SampleTest',collectCoverage:false,confirmed:false});
   expect(branchPanelState).toHaveBeenLastCalledWith({branchId:'branch1',preferredExecutionId:'run1'});expect(button(e,'Dispensar').disabled).toBe(true);expect(e.shadowRoot.textContent).toContain('Running');expect(e.shadowRoot.querySelectorAll('.step')).toHaveLength(5);expect(e.shadowRoot.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')).toBe('25');
  });
- it('blocks production/unavailable target and requires RunLocalTests confirmation',async()=>{
+ it('blocks unavailable target and requires RunLocalTests confirmation',async()=>{
   branchProbe.mockResolvedValueOnce({executable:false}).mockResolvedValueOnce({executable:true});
   const e=mount();await flush();await expand(e);combo(e,'Target','target1');await flush();input(e,'Classe Apex de teste','SampleTest');await flush();
   expect(button(e,'Iniciar execução').disabled).toBe(true);combo(e,'Target','target2');await flush();combo(e,'Escopo dos testes','RunLocalTests');await flush();
   expect(button(e,'Iniciar execução').disabled).toBe(true);input(e,'Confirmo a execução de todos os testes locais no target selecionado','',true);await flush();expect(button(e,'Iniciar execução').disabled).toBe(false);
+ });
+ it('warns about verified production without blocking individual or confirmed local tests',async()=>{
+  branchProbe.mockResolvedValueOnce({executable:true,production:true,kind:'não sandbox'}).mockResolvedValueOnce({executable:true,production:false,kind:'sandbox'});
+  const e=mount();await flush();await expand(e);combo(e,'Target','target1');await flush();
+  expect(e.shadowRoot.textContent).toContain('Atenção: ambiente de Produção');expect(e.shadowRoot.textContent).toContain('Conectado');
+  input(e,'Classe Apex de teste','SampleTest');await flush();expect(button(e,'Iniciar execução').disabled).toBe(false);
+  combo(e,'Escopo dos testes','RunLocalTests');await flush();expect(button(e,'Iniciar execução').disabled).toBe(true);
+  input(e,'Confirmo a execução de todos os testes locais no target selecionado','',true);await flush();expect(button(e,'Iniciar execução').disabled).toBe(false);
+  combo(e,'Target','target2');await flush();expect(e.shadowRoot.textContent).not.toContain('Atenção: ambiente de Produção');expect(button(e,'Iniciar execução').disabled).toBe(true);
  });
  it('opens historical completion only on request, shows compact results and persists dismissal without DML',async()=>{
   branchPanelState.mockResolvedValue({run:doneRun,pendingCount:0});

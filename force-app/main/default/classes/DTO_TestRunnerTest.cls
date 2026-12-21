@@ -61,14 +61,27 @@ private class DTO_TestRunnerTest {
         System.assertEquals(Id.valueOf(JOB),Id.valueOf(run.RemoteJobId__c));
         System.assertNotEquals(null,run.ActiveKey__c);
     }
-    @IsTest static void rejectsOtherOrgAndProduction() {
+    @IsTest static void rejectsOtherOrgIncludingProduction() {
         mock('00D000000000002',true,200,JSON.serialize(JOB),'{"records":[]}');
         DTO_TestExecution__c run=sample('Requested');
         System.assertEquals(false,DTO_TestRunner.advance(run));
         System.assertEquals('OperationalError',run.State__c); System.assertEquals(null,run.ActiveKey__c);
-        mock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
+        mock('00D000000000002',false,200,JSON.serialize(JOB),'{"records":[]}');
         run=sample('Requested');
         System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('OperationalError',run.State__c);
+    }
+    @IsTest static void acceptsProductionSingleAndLocalTestsAndMonitorsWithoutResubmission(){
+        RemoteMock remote=new RemoteMock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
+        Test.setMock(HttpCalloutMock.class,remote);
+        DTO_TestExecution__c singleRun=sample('Requested');
+        System.assert(DTO_TestRunner.advance(singleRun));System.assertEquals('Queued',singleRun.State__c);
+        System.assertEquals(1,remote.posts);System.assertNotEquals(null,singleRun.ActiveKey__c);
+        remote.expectedLevel='RunLocalTests';remote.coverage=true;
+        DTO_TestExecution__c localRun=sample('Requested');localRun.ClassName__c=null;localRun.TestLevel__c='RunLocalTests';localRun.CollectCoverage__c=true;
+        System.assert(DTO_TestRunner.advance(localRun));System.assertEquals(2,remote.posts);
+        remote.summary='{"records":[{"Id":"05m000000000001","Status":"Processing","MethodsEnqueued":6000,"MethodsCompleted":3000,"MethodsFailed":0}]}';
+        System.assert(DTO_TestRunner.advance(localRun));System.assertEquals('Running',localRun.State__c);
+        System.assertEquals(3000,localRun.MethodsCompleted__c);System.assertEquals(2,remote.posts);
     }
     @IsTest static void acceptsDeveloperEditionOnlyWhenIdentityMatches() {
         RemoteMock demo = new RemoteMock(ORG,false,200,JSON.serialize(JOB),'{"records":[]}');
@@ -243,7 +256,7 @@ private class DTO_TestRunnerTest {
     @IsTest static void abortDoesNotInventTerminalStateAndOnlyTouchesKnownJob(){
         DTO_TestExecution__c run=sample('Running');
         DTO_Recovery.saveControl(run,new Map<String,Object>{'abortRequested'=>true});
-        RemoteMock remote=new RemoteMock(ORG,true,200,'{}',
+        RemoteMock remote=new RemoteMock(ORG,false,200,'{}',
             '{"records":[{"Id":"05m000000000001","Status":"Processing","MethodsEnqueued":3258,"MethodsCompleted":1000,"MethodsFailed":0}]}');
         remote.queueBody='{"records":[{"Id":"709000000000001","ParentJobId":"707000000000002","Status":"Queued"}]}';
         Test.setMock(HttpCalloutMock.class,remote);

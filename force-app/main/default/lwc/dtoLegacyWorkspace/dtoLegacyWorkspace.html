@@ -1,7 +1,7 @@
 <template>
     <lightning-card title="DevOps Test Orchestrator" icon-name="utility:connected_apps">
         <div class="slds-var-p-around_medium">
-            <p class="slds-text-body_small slds-var-m-bottom_small">Execução Apex · sandbox ou Developer Edition</p>
+            <p class="slds-text-body_small slds-var-m-bottom_small">Execução Apex · sandbox, Developer Edition ou Produção</p>
             <c-dto-record-lookup label="Target" value={selected} options={options} onchange={changeTarget} disabled={busy}></c-dto-record-lookup>
             <div class="slds-var-m-top_small">
                 <lightning-button label="Testar conexão" onclick={runProbe} disabled={disabled}></lightning-button>
@@ -16,7 +16,7 @@
                 <template lwc:else><p class="slds-text-body_small">Para regressão completa, solicite o Permission Set DTO Test Admin. O diagnóstico individual continua disponível.</p></template>
                 <template lwc:if={singleMode}><lightning-input label="Classe de teste Apex" placeholder="Ex.: AccountServiceTest" value={className} onchange={changeClass} disabled={busy}></lightning-input></template>
                 <template lwc:if={localMode}><div class="slds-box slds-theme_shade slds-var-m-top_small"><p>Executa todos os testes Apex locais, exceto managed packages instalados. Pode consumir capacidade e tempo do target.</p><lightning-input type="checkbox" label="Confirmo a execução completa no target selecionado" checked={confirmed} onchange={changeConfirm} disabled={busy}></lightning-input></div></template>
-                <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Produção corporativa bloqueada. A coleta de cobertura é opcional. A cobertura atual do target pode ser consultada separadamente.</p>
+                <p class="slds-text-body_small slds-var-m-vertical_x-small">Execução assíncrona via Tooling API. Não inicia deploy. Atenção: testes em Produção podem consumir capacidade do ambiente. A coleta de cobertura é opcional. A cobertura atual do target pode ser consultada separadamente.</p>
                 <lightning-button variant="brand" label="Executar teste" onclick={runTest} disabled={startDisabled}></lightning-button>
             </div></template>
             <template lwc:if={busy}><lightning-spinner alternative-text="Processando" size="small"></lightning-spinner></template>

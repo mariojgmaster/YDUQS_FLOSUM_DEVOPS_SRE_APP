@@ -122,8 +122,15 @@ public with sharing class DTO_ConnectionController {
         catch(ConnectionException e){throw error(e.getMessage());}
         catch(Exception e){throw error('Conexão indisponível. Verifique Named Credential, principal e permissões.');}
     }
+    // Only a remotely verified classification is eligible. Non-sandbox corporate
+    // targets are supported, with an informational warning rather than a gate.
+    public static Boolean executionKindEligible(String kind){
+        return kind=='sandbox'||kind=='Developer Edition'||kind=='não sandbox';
+    }
+    public static Boolean productionKind(String kind){return kind=='não sandbox';}
     @TestVisible private static Map<String,Object> probeResult(String kind,Boolean enabled){
-        return new Map<String,Object>{'connected'=>true,'kind'=>kind,'executionEligible'=>enabled==true&&(kind=='sandbox'||kind=='Developer Edition'),'checkedAt'=>System.now()};
+        return new Map<String,Object>{'connected'=>true,'kind'=>kind,'production'=>productionKind(kind),
+            'executionEligible'=>enabled==true&&executionKindEligible(kind),'checkedAt'=>System.now()};
     }
     @AuraEnabled(cacheable=true)
     public static List<DTO_TestTarget__c> listTargets() {
@@ -133,6 +140,10 @@ public with sharing class DTO_ConnectionController {
     }
     @AuraEnabled
     public static String testConnection(Id targetId) {
+        return (String)activeTargetProbe(targetId).get('message');
+    }
+    // Structured response shared with the Branch launcher; no parsing of UI text.
+    public static Map<String,Object> activeTargetProbe(Id targetId) {
         requireOperator();
         if (targetId == null) throw error('Selecione um target.');
         List<DTO_TestTarget__c> targets = [
@@ -145,8 +156,10 @@ public with sharing class DTO_ConnectionController {
             throw error('Target inativo ou sem organização Flosum.');
         }
         try {
-            return probe(targets[0].NamedCredential__c,
-                targets[0].Organization__r.Flosum__Organisation_ID__c);
+            String kind=probeKind(targets[0].NamedCredential__c,targets[0].Organization__r.Flosum__Organisation_ID__c);
+            Map<String,Object> result=probeResult(kind,true);
+            result.put('message',probeMessage(kind));
+            return result;
         } catch (ConnectionException e) {
             throw error(e.getMessage());
         } catch (Exception e) {
@@ -155,7 +168,11 @@ public with sharing class DTO_ConnectionController {
     }
     @TestVisible private static String probe(String credential, String expectedOrg) {
         String kind=probeKind(credential,expectedOrg);
-        return 'Conexão validada: identidade confirmada e Tooling API disponível (' + kind + ').';
+        return probeMessage(kind);
+    }
+    private static String probeMessage(String kind){
+        return 'Conexão validada: identidade confirmada e Tooling API disponível (' + kind + ').'+
+            (productionKind(kind)?' Atenção: execução em Produção (organização não sandbox). Os testes podem consumir capacidade do ambiente.':'');
     }
     private static String probeKind(String credential,String expectedOrg){
         Boolean sandbox = readIdentity(credential, expectedOrg);
