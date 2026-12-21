@@ -108,9 +108,35 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
     public static Boolean validRemoteJob(String value) {
         return !String.isBlank(value) && Pattern.compile('707[A-Za-z0-9]{12}([A-Za-z0-9]{3})?').matcher(value).matches();
     }
+    // A direct successful POST response is authoritative, unlike a later
+    // timestamp-based candidate. Never extract an ID from arbitrary error text.
+    @TestVisible private static String responseJob(String body){
+        if(String.isBlank(body))return null;
+        String trimmed=body.trim();
+        if(validRemoteJob(trimmed))return trimmed;
+        try{
+            Object raw=JSON.deserializeUntyped(trimmed);
+            if(raw instanceof String)return validRemoteJob((String)raw)?(String)raw:null;
+            if(raw instanceof Map<String,Object>){
+                Map<String,Object> value=(Map<String,Object>)raw;
+                if(value.get('success')==false||value.containsKey('errors'))return null;
+                String job;
+                for(String key:new List<String>{'id','jobId','asyncApexJobId'}){
+                    if(!value.containsKey(key))continue;
+                    Object item=value.get(key);
+                    if(!(item instanceof String)||!validRemoteJob((String)item))return null;
+                    if(job!=null&&Id.valueOf(job)!=Id.valueOf((String)item))return null;
+                    job=(String)item;
+                }
+                return job;
+            }
+        }catch(Exception ignored){}
+        return null;
+    }
     @TestVisible private static Boolean advance(DTO_TestExecution__c run) {
         Boolean submitting = run.State__c == 'Requested';
         Boolean postAttempted = false;
+        Integer postCode;
         try {
             if (!validCredential(run.CredentialSnapshot__c)) throw new RunnerException('Named Credential inválida.');
             String kind = DTO_ConnectionController.verifiedOrgKind(run.CredentialSnapshot__c, canonicalOrg(run.OrgIdSnapshot__c));
@@ -119,19 +145,28 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
             }
             if (submitting) {
                 Map<String,Object> payload = testPayload(run);
+                String principal=DTO_SubmissionRecovery.tryPrincipal(run.CredentialSnapshot__c,run.OrgIdSnapshot__c);
+                Map<String,Object> control=DTO_Recovery.control(run);
+                control.put('submissionStartedAt',System.now());
+                if(principal!=null)control.put('submissionPrincipal',principal);
+                DTO_Recovery.saveControl(run,control);
                 HttpRequest req = request(run, '/tooling/runTestsAsynchronous/', 'POST');
+                req.setTimeout(kind=='sandbox'?90000:85000);
                 req.setHeader('Content-Type', 'application/json');
                 req.setBody(JSON.serialize(payload));
                 postAttempted = true;
                 HttpResponse response = new Http().send(req);
                 Integer code = response.getStatusCode();
+                postCode=code;
+                control.put('submissionHttpStatus',code);DTO_Recovery.saveControl(run,control);
                 if (code == 400 || code == 401 || code == 403 || code == 404) {
                     finish(run, 'OperationalError', 'POST rejeitado (HTTP '+code+').');
                     return false;
                 }
                 if (code < 200 || code >= 300) throw new RunnerException('POST sem confirmação.');
-                String job = (String)JSON.deserializeUntyped(response.getBody());
+                String job = responseJob(response.getBody());
                 if (!validRemoteJob(job)) throw new RunnerException('Identificador remoto não confirmado.');
+                control.put('submissionDiagnostic','RESPONSE_CONFIRMED');DTO_Recovery.saveControl(run,control);
                 run.RemoteJobId__c = String.valueOf(Id.valueOf(job));
                 run.State__c = 'Queued';
                 run.Message__c = 'Job remoto aceito. Aguardando resultado.';
@@ -204,8 +239,16 @@ public with sharing class DTO_TestRunner implements Queueable, Database.AllowsCa
         } catch (Exception e) {
             if (submitting) {
                 if (postAttempted) {
+                    Map<String,Object> control=DTO_Recovery.control(run);
+                    String diagnostic=e instanceof CalloutException?
+                        (e.getMessage()!=null&&e.getMessage().toLowerCase().contains('timed out')?'POST_TIMEOUT':'POST_CALLOUT'):
+                        postCode!=null&&(postCode<200||postCode>=300)?'POST_HTTP_UNCONFIRMED':'POST_RESPONSE_INVALID';
+                    control.put('submissionDiagnostic',diagnostic);
+                    control.put('submissionEndedAt',System.now());
+                    if(postCode!=null)control.put('submissionHttpStatus',postCode);
+                    DTO_Recovery.saveControl(run,control);
                     run.State__c = 'UnknownSubmission';
-                    run.Message__c = 'POST sem confirmação. Não repetir: reconciliar no target.';
+                    run.Message__c = 'POST sem confirmação. Não repetir: recupere o job existente.';
                 } else {
                     String reason = e instanceof DTO_ConnectionController.ConnectionException ? e.getMessage() : 'Pré-verificação falhou.';
                     finish(run, 'OperationalError', reason + ' Nenhum POST enviado.');

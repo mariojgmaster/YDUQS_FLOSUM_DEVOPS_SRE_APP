@@ -117,6 +117,7 @@ public with sharing class DTO_ExecutionController {
         projection.put('canAbort',DTO_TestRunner.validRemoteJob(monitorRow.RemoteJobId__c)&&
             new Set<String>{'Queued','Running','MonitoringPaused'}.contains(monitorRow.State__c)&&!abortRequested);
         projection.put('message',monitorRow.Message__c);
+        projection.put('submissionDiagnostic',data.get('submissionDiagnostic'));
         projection.put('remoteErrors',DTO_Recovery.number(data,'remoteErrors'));
         projection.put('lastErrorCode',data.get('lastErrorCode'));
         projection.put('lastErrorAt',data.get('lastErrorAt'));
@@ -314,6 +315,20 @@ public with sharing class DTO_ExecutionController {
         String columns = 'Id, Name, Target__r.Name, ClassName__c, State__c, RemoteJobId__c, MethodsEnqueued__c, MethodsCompleted__c, MethodsFailed__c, Message__c, CreatedDate, CompletedAt__c';
         if (canReadRegression()) columns += ', TestLevel__c, ExecutionPhase__c, CollectCoverage__c';
         return Database.query('SELECT '+columns+' FROM DTO_TestExecution__c WHERE Branch__c = :branchId ORDER BY CreatedDate DESC LIMIT 20', AccessLevel.USER_MODE);
+    }
+    @AuraEnabled
+    public static Map<String,Object> findSubmissionCandidates(Id branchId,Id executionId){
+        authorize();verifyBranch(branchId);
+        try{return DTO_SubmissionRecovery.candidates(branchId,executionId);}
+        catch(DTO_SubmissionRecovery.RecoveryException e){throw error(e.getMessage());}
+        catch(Exception e){throw error('Não foi possível consultar candidatos. Verifique o acesso e a conexão do target.');}
+    }
+    @AuraEnabled
+    public static Boolean attachSubmissionJob(Id branchId,Id executionId,String remoteJobId,Boolean confirmed){
+        authorize();verifyBranch(branchId);
+        try{return DTO_SubmissionRecovery.attach(branchId,executionId,remoteJobId,confirmed);}
+        catch(DTO_SubmissionRecovery.RecoveryException e){throw error(e.getMessage());}
+        catch(Exception e){throw error('Não foi possível vincular o job. Nenhum novo teste foi disparado.');}
     }
     @AuraEnabled
     public static void resumeMonitoring(Id executionId) {

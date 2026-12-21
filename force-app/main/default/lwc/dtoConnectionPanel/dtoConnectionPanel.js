@@ -264,6 +264,9 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get isTerminal(){return TERMINAL.has(this.run?.state);}
     get collecting(){return this.run?.methodState==='Collecting'||this.run?.coverageState==='Collecting';}
     get canDismiss(){return this.isTerminal&&!this.collecting&&!this.reconciling&&!this.loadingState;}
+    get canRecoverSubmission(){return this.run?.state==='UnknownSubmission';}
+    get recoveryExecutionId(){return this.run?.id;}
+    async submissionRecovered(){await this.refreshState();}
     get canResume(){return this.run?.state==='MonitoringPaused'&&!this.submitting;}
     get canRecover(){return !this.submitting&&!this.abortInFlight&&(this.run?.monitorStalled===true||
         (this.isTerminal&&this.run?.state!=='OperationalError'&&(
@@ -275,6 +278,10 @@ export default class DtoConnectionPanel extends NavigationMixin(LightningElement
     get abortPending(){return this.isPending&&(this.run?.abortRequested===true||this.abortSentId===this.run?.id);}
     get abortText(){return this.run?.abortExhausted?'Abort não confirmado pelo target; o monitoramento continua.':'Abort solicitado · aguardando confirmação do target.';}
     get diagnosticText(){
+        if(this.run?.state==='UnknownSubmission'){
+            const labels={POST_TIMEOUT:'Tempo limite da solicitação',POST_CALLOUT:'Conexão interrompida',POST_HTTP_UNCONFIRMED:'Resposta HTTP não confirmada',POST_RESPONSE_INVALID:'Identificador não confirmado'};
+            return (labels[this.run?.submissionDiagnostic]||'Envio sem confirmação')+' · recupere o job existente, sem executar novamente.';
+        }
         if(this.reconciling)return this.run?.archiveMessage||'Job remoto encerrado. Conferindo resultados individuais.';
         if(this.run?.reconciliationReason||this.run?.archiveMessage&&['Paused','Incomplete'].includes(this.run?.methodState))return this.run?.archiveMessage||'';
         if(this.run?.state==='CompletedUnverified'){

@@ -23,6 +23,8 @@ private class DTO_TestRunnerTest {
                 System.assertEquals('Apex',((List<Object>)body.get('testCategory'))[0]);
                 System.assert(!body.containsKey('maxFailedTests'));
                 res.setStatusCode(postCode); res.setBody(postBody);
+            } else if(req.getEndpoint().endsWith('/v67.0/')){
+                res.setBody(JSON.serialize(new Map<String,Object>{'identity'=>'https://fixture.invalid/id/'+remoteOrg+'/005000000000001'}));
             } else if(req.getMethod()=='PATCH'){
                 patches++;
                 System.assert(req.getEndpoint().endsWith('/tooling/sobjects/ApexTestQueueItem/709000000000001'));
@@ -81,6 +83,11 @@ private class DTO_TestRunnerTest {
         DTO_TestExecution__c run=sample('Requested');
         System.assertEquals(false,DTO_TestRunner.advance(run)); System.assertEquals('UnknownSubmission',run.State__c);
         System.assertNotEquals(null,run.ActiveKey__c);
+        Map<String,Object> data=DTO_Recovery.control(run);
+        System.assertEquals('POST_HTTP_UNCONFIRMED',data.get('submissionDiagnostic'));
+        System.assertEquals(503,data.get('submissionHttpStatus'));
+        System.assertNotEquals(null,data.get('submissionStartedAt'));
+        System.assertEquals(Id.valueOf('005000000000001'),Id.valueOf((String)data.get('submissionPrincipal')));
     }
     @IsTest static void explicitRejectionReleasesLock() {
         mock(ORG,true,403,'{}','{"records":[]}');
@@ -251,5 +258,21 @@ private class DTO_TestRunnerTest {
         remote.summary='{"records":[{"Id":"05m000000000001","Status":"Aborted","MethodsEnqueued":3258,"MethodsCompleted":1000,"MethodsFailed":0}]}';
         System.assertEquals(false,DTO_TestRunner.advance(run));System.assertEquals('Aborted',run.State__c);
         System.assertEquals(0,remote.posts);System.assertEquals(null,run.ActiveKey__c);
+    }
+    @IsTest static void recognizesOnlyExactResponseIds(){
+        System.assertEquals(JOB,DTO_TestRunner.responseJob(JSON.serialize(JOB)));
+        System.assertEquals(JOB,DTO_TestRunner.responseJob(JOB));
+        System.assertEquals(JOB,DTO_TestRunner.responseJob(JSON.serialize(new Map<String,Object>{'jobId'=>JOB})));
+        System.assertEquals(null,DTO_TestRunner.responseJob(JSON.serialize(new Map<String,Object>{'jobId'=>JOB,'id'=>'707000000000002'})));
+        System.assertEquals(null,DTO_TestRunner.responseJob('error '+JOB));
+        System.assertEquals(null,DTO_TestRunner.responseJob('{"success":false,"jobId":"707000000000001"}'));
+        RemoteMock remote=new RemoteMock(ORG,true,200,'{}','{"records":[]}');
+        Test.setMock(HttpCalloutMock.class,remote);
+        DTO_TestExecution__c r=sample('Requested');
+        System.assertEquals(false,DTO_TestRunner.advance(r));
+        System.assertEquals('UnknownSubmission',r.State__c);
+        System.assertEquals('POST_RESPONSE_INVALID',DTO_Recovery.control(r).get('submissionDiagnostic'));
+        System.assertEquals(1,remote.posts);
+        System.assertEquals(null,r.RemoteJobId__c);
     }
 }
