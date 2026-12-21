@@ -1,3 +1,5 @@
+jest.mock('@salesforce/apex/DTO_ExecutionController.findSubmissionCandidates',()=>({default:jest.fn()}),{virtual:true});
+jest.mock('@salesforce/apex/DTO_ExecutionController.attachSubmissionJob',()=>({default:jest.fn()}),{virtual:true});
 import {createElement} from 'lwc';
 import Component from 'c/dtoExecutionWorkspace';
 import {CurrentPageReference} from 'lightning/navigation';
