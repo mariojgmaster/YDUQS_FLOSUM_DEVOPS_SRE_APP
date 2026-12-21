@@ -1,0 +1,12 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+let source=fs.readFileSync(new URL('../force-app/main/default/lwc/dtoJobRecovery/dtoJobRecovery.js',import.meta.url),'utf8').replace(/^import .*;$/gm,'').replace(/@api /g,'').replace('export default class','class')+'\nthis.Component=DtoJobRecovery;';
+const calls=[];let rows=[{jobId:'707000000000001',createdAt:'2026-12-21T14:29:30.000Z',status:'Processing'}];
+const context=vm.createContext({LightningElement:class{dispatchEvent(event){calls.push(event.type);}},CustomEvent:class{constructor(type){this.type=type;}},findSubmissionCandidates:async()=>({candidates:rows}),attachSubmissionJob:async args=>{calls.push(args);return true;}});
+vm.runInContext(source,context);
+const c=new context.Component();c.branchId='branch';c.executionId='run';
+await c.search();assert.equal(c.selected,rows[0].jobId);assert.equal(c.disabled,true);
+await c.attach();assert.equal(calls.length,0);
+c.confirm({target:{checked:true}});assert.equal(c.disabled,false);await c.attach();assert.equal(calls[0].remoteJobId,rows[0].jobId);assert.equal(calls[0].confirmed,true);assert.equal(calls[1],'recovered');
+rows=[...rows,{jobId:'707000000000002'}];await c.search();assert.equal(c.selected,'');assert.equal(c.disabled,true);
+c.select({detail:{value:rows[1].jobId}});c.confirm({target:{checked:true}});c.input({target:{value:'invalid'}});assert.equal(c.disabled,true);
+console.log('PASS: single candidate never auto-attaches, multi-candidate selection, explicit confirmation and valid Job ID.');

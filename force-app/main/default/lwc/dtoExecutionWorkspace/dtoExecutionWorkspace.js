@@ -43,6 +43,8 @@ export default class DtoExecutionWorkspace extends NavigationMixin(LightningElem
     disconnectedCallback(){this.generation++;this.detailGeneration++;clearTimeout(this.timer);}
     get args(){return {branchId:this.branchId,executionId:this.executionId};}
     get terminal(){return TERMINAL.has(this.run?.state);}
+    get canRecoverSubmission(){return this.run?.isOwner===true&&this.run?.state==='UnknownSubmission';}
+    submissionRecovered(){this.reload();}
     get canResume(){return this.run?.isOwner!==false&&this.run?.state==='MonitoringPaused';}
     get isPaused(){return this.canResume||this.run?.state==='UnknownSubmission';}
     get reconciling(){return this.run?.state==='CompletedUnverified'&&['NotArchived','Collecting'].includes(this.methodState);}

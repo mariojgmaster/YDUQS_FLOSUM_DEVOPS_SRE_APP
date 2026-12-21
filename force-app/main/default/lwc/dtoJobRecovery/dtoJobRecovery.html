@@ -1,0 +1,20 @@
+<template>
+    <div class="slds-var-m-top_small">
+        <lightning-button label="Recuperar Job" onclick={toggle} disabled={busy}></lightning-button>
+        <template lwc:if={open}>
+            <section class="slds-box slds-var-m-top_small" aria-label="Recuperar execução remota">
+                <p class="slds-text-body_small">Vincule o job que já foi disparado no target. Nenhum novo teste será enviado.</p>
+                <template lwc:if={message}><p class="slds-var-m-top_x-small slds-text-body_small" role="status">{message}</p></template>
+                <template lwc:if={error}><p class="slds-var-m-top_x-small slds-text-color_error" role="alert">{error}</p></template>
+                <template lwc:if={hasCandidates}><lightning-combobox label="Jobs candidatos" value={selected} options={options} onchange={select} disabled={busy}></lightning-combobox></template>
+                <lightning-input type="text" label="Job ID confirmado no target" value={manual} maxlength="18" onchange={input} disabled={busy}></lightning-input>
+                <lightning-input type="checkbox" label="Confirmei que este job corresponde à solicitação e ao escopo no target." checked={confirmed} onchange={confirm} disabled={busy}></lightning-input>
+                <div class="slds-var-m-top_small">
+                    <lightning-button label="Atualizar candidatos" onclick={search} disabled={busy}></lightning-button>
+                    <lightning-button class="slds-var-m-left_x-small" variant="brand" label="Vincular e retomar" onclick={attach} disabled={disabled}></lightning-button>
+                </div>
+                <template lwc:if={busy}><p role="status" class="slds-var-m-top_x-small">Consultando target...</p></template>
+            </section>
+        </template>
+    </div>
+</template>

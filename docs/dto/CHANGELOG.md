@@ -1,4 +1,9 @@
 ## 1.0.3 — candidate
+
+## v1.0.4 — candidata
+- Timeout de submissão ampliado, ID confirmado pela resposta e diagnóstico sanitizado.
+- Recuperação de job existente em UnknownSubmission, com confirmação do proprietário, validação de identidade/escopo e bloqueio de duplicidade; sem novo POST.
+- Retomada de monitoramento e arquivamento.
 - Polling adaptativo (1s nos últimos cinco), transição terminal, lotes adaptativos de arquivos, auditoria independente e métricas do worker.
 
 ## 1.0.2 — candidate

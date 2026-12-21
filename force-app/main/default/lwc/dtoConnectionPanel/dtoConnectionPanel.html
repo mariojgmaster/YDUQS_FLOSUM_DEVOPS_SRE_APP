@@ -68,6 +68,7 @@
                     <template lwc:if={archiveProblem}><p class="notice error" role="alert">Arquivamento não concluído. Consulte os detalhes da execução.</p></template>
                     <template lwc:if={coverageProblem}><p class="notice error" role="alert">Captura de cobertura não concluída. Consulte os detalhes da execução.</p></template>
                     <template lwc:if={multiplePending}><p class="muted">{pendingText}</p></template>
+                    <template lwc:if={canRecoverSubmission}><c-dto-job-recovery branch-id={recordId} execution-id={recoveryExecutionId} onrecovered={submissionRecovered}></c-dto-job-recovery></template>
                     <div class="tail actions">
                         <template lwc:if={canResume}><lightning-button label="Retomar monitoramento" onclick={resume}></lightning-button></template>
                         <template lwc:elseif={canRecover}><lightning-button label="Recuperar execução" onclick={recover}></lightning-button></template>
